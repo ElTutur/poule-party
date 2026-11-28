@@ -18,7 +18,7 @@
       if (!d) { root.innerHTML = `<div class="page">${back()}<h1>Amis</h1><p class="${st.ok ? 'note' : 'err'}">${esc(st.msg || 'Chargement…')}</p></div>`; return; }
       const T = { friends: `Amis (${d.friends.length})`, requests: `Demandes${d.incoming.length ? ` (${d.incoming.length})` : ''}`, add: 'Ajouter' };
       const body = {
-        friends: () => (d.friends.length ? d.friends.map((p) => row(p, `<button data-invite="${esc(p.id)}" ${st.busy ? 'disabled' : ''}>Inviter</button><button class="ghost" data-prof="${esc(p.id)}">Profil</button>`)).join('') : '<p class="note panel">Tu n\'as pas encore d\'amis. Va dans « Ajouter » pour chercher un joueur par son pseudo.</p>')
+        friends: () => (d.friends.length ? `<label class="check panel"><input type="checkbox" id="chrono" ${st.chrono ? 'checked' : ''}> Avec chrono (5 min par joueur, sans reprise possible)</label>` + d.friends.map((p) => row(p, `<button data-invite="${esc(p.id)}" ${st.busy ? 'disabled' : ''}>Inviter</button><button class="ghost" data-prof="${esc(p.id)}">Profil</button>`)).join('') : '<p class="note panel">Tu n\'as pas encore d\'amis. Va dans « Ajouter » pour chercher un joueur par son pseudo.</p>')
           + (d.blocked.length ? `<h2>Joueurs bloqués</h2>${d.blocked.map((p) => row(p, `<button class="ghost" data-unblock="${esc(p.id)}">Débloquer</button>`)).join('')}` : ''),
         requests: () => (d.incoming.length ? `<h2>Reçues</h2>${d.incoming.map((p) => row(p, `<button data-accept="${esc(p.id)}">Accepter</button><button class="ghost" data-refuse="${esc(p.id)}">Refuser</button>`)).join('')}` : '<p class="note panel">Aucune demande reçue.</p>')
           + (d.outgoing.length ? `<h2>Envoyées</h2>${d.outgoing.map((p) => row(p, `<button class="ghost" data-cancel="${esc(p.id)}">Annuler</button>`)).join('')}` : ''),
@@ -28,13 +28,14 @@
       root.innerHTML = `<div class="page">${back()}<h1>Amis</h1><div class="tabs">${Object.entries(T).map(([k, n]) => `<button data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${n}</button>`).join('')}</div><p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>${body}</div>`;
     }
     async function act(body, okMsg) { st.busy = true; const r = await call(body); st.busy = false; if (!r.ok) say(r.error || 'Action impossible.', false); else say(okMsg || ''); return r; }
+    root.onchange = (e) => { if (e.target.id === 'chrono') st.chrono = e.target.checked; };
     root.onclick = async (e) => {
       const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
       if (d.a === 'back') return onBack();
       if (d.tab) { st.tab = d.tab; st.msg = ''; return render(); }
       if (d.prof) return onProfile(d.prof);
       if (d.invite) {
-        const r = await act({ op: 'invite_send', user_id: d.invite }); if (r.ok) return onInvited({ match_id: r.match_id, code: r.code, to: r.to });
+        const r = await act({ op: 'invite_send', user_id: d.invite, chrono: !!st.chrono }); if (r.ok) return onInvited({ match_id: r.match_id, code: r.code, to: r.to });
         return render();
       }
       if (d.accept) { await act({ op: 'friend_respond', user_id: d.accept, accept: true }, 'Ami ajouté !'); if (st.results) st.results.forEach((p) => { if (p.id === d.accept) p.relation = 'friend'; }); return load(); }

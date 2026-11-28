@@ -21,6 +21,7 @@
       end: () => s.send({ type: 'end' }),
       ack: () => s.send({ type: 'ack' }),
       async resign() { return S.callMatch({ op: 'resign', match_id: matchId }); },
+      async claimTimeout() { const r = await S.callMatch({ op: 'claim_timeout', match_id: matchId }); if (r.ok && r.view) { v = r.view; s.onChange && s.onChange(); } return r; },
       async refresh() {
         const { data } = await S.client.from('match_views').select('view').eq('match_id', matchId).eq('user_id', userId).maybeSingle();
         if (data && data.view) { v = data.view; s.onChange && s.onChange(); }
@@ -37,27 +38,42 @@
   }
 
   function mountLobby(root, { user, onBack, onStart, waiting }) {
-    let msg = '', code = waiting ? waiting.code : null, matchId = waiting ? waiting.match_id : null, list = [], busy = false, timer = null;
+    let msg = '', code = waiting ? waiting.code : null, matchId = waiting ? waiting.match_id : null, searching = false, chrono = !!(waiting && waiting.chrono);
+    let list = [], busy = false, timer = null, tick = 0;
     async function loadList() {
-      const { data } = await S.client.from('matches').select('id, code, status, p0, p1, updated_at').in('status', ['waiting', 'playing']).order('updated_at', { ascending: false });
-      list = data || []; render();
+      const { data } = await S.client.from('matches').select('id, code, status, mode, clock, updated_at').in('status', ['waiting', 'playing']).order('updated_at', { ascending: false });
+      // Seules les parties entre amis sans chrono se reprennent ; les parties aléatoires et chronométrées ne se reprennent pas.
+      list = (data || []).filter((m) => (m.status === 'playing' && !m.clock) || (m.status === 'waiting' && m.mode !== 'random')); render();
     }
     function render() {
       root.innerHTML = `<div class="page"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Jouer en ligne</h1>
-        ${code ? `<div class="panel"><p>Donne ce code à ton adversaire :</p><div class="code">${esc(code)}</div><p class="note">En attente de l'adversaire… ${waiting ? 'Ton ami a reçu l\'invitation : il peut aussi saisir ce code.' : ''}</p><button data-a="cancel" class="ghost">Annuler</button></div>` : `
-        <div class="panel"><h2>Créer une partie</h2><p class="note">Tu reçois un code à donner à un ami.</p><button class="big" data-a="create" ${busy ? 'disabled' : ''}>Créer une partie</button></div>
-        <div class="panel"><h2>Rejoindre avec un code</h2><div class="row2"><input id="codein" maxlength="5" placeholder="CODE" style="text-transform:uppercase;letter-spacing:.2rem"><button data-a="join" ${busy ? 'disabled' : ''}>Rejoindre</button></div></div>`}
+        ${searching ? `<div class="panel"><h2>Recherche d'un adversaire…</h2><p class="note">Chrono : 5 minutes par joueur. Garde cet écran ouvert.</p><button data-a="cancel" class="ghost">Annuler</button></div>`
+        : code ? `<div class="panel"><p>Donne ce code à ton adversaire :</p><div class="code">${esc(code)}</div><p class="note">En attente de l'adversaire… ${waiting ? 'Ton ami a reçu l\'invitation : il peut aussi saisir ce code.' : ''}${chrono ? ' Partie avec chrono (5 min par joueur).' : ''}</p><button data-a="cancel" class="ghost">Annuler</button></div>` : `
+        <div class="panel"><h2>Partie aléatoire</h2><p class="note">Tu es mis en relation avec un joueur. Chrono de 5 minutes par joueur ; quitter la partie = l'abandonner.</p><button class="big" data-a="quick" ${busy ? 'disabled' : ''}>Trouver un adversaire</button></div>
+        <div class="panel"><h2>Avec un ami</h2><label class="check"><input type="checkbox" id="chrono" ${chrono ? 'checked' : ''}> Avec chrono (5 min par joueur, sans reprise possible)</label><p class="note">Sans chrono, vous pouvez quitter et reprendre la partie plus tard.</p>
+          <button data-a="create" ${busy ? 'disabled' : ''}>Créer une partie (code à donner)</button>
+          <div class="row2" style="margin-top:8px"><input id="codein" maxlength="5" placeholder="CODE" style="text-transform:uppercase;letter-spacing:.2rem"><button data-a="join" ${busy ? 'disabled' : ''}>Rejoindre</button></div></div>`}
         <p class="err">${esc(msg)}</p>
-        ${list.length ? `<div class="panel"><h2>Mes parties en cours</h2>${list.map((m) => `<div class="row2" style="margin:4px 0"><span>${esc(m.code)} · ${m.status === 'waiting' ? 'en attente' : 'en cours'}</span><button data-resume="${m.id}" data-status="${m.status}" data-code="${esc(m.code)}">${m.status === 'waiting' ? 'Voir le code' : 'Reprendre'}</button></div>`).join('')}</div>` : ''}
+        ${!searching && !code && list.length ? `<div class="panel"><h2>Parties entre amis à reprendre</h2>${list.map((m) => `<div class="row2" style="margin:4px 0"><span>${esc(m.code)} · ${m.status === 'waiting' ? 'en attente' : 'en cours'}</span><button data-resume="${m.id}" data-status="${m.status}" data-code="${esc(m.code)}">${m.status === 'waiting' ? 'Voir le code' : 'Reprendre'}</button></div>`).join('')}</div>` : ''}
         <p class="note">Connecté : ${esc(user.username)}</p></div>`;
     }
-    async function waitForOpponent() {
-      clearInterval(timer);
+    // Attend que l'adversaire arrive ; en partie aléatoire, on rappelle le serveur pour rester visible et trouver un adversaire.
+    function waitForOpponent() {
+      clearInterval(timer); tick = 0;
       timer = setInterval(async () => {
+        tick++;
         const { data } = await S.client.from('match_views').select('view').eq('match_id', matchId).eq('user_id', user.id).maybeSingle();
-        if (data && data.view) { clearInterval(timer); onStart(matchId, data.view); }
+        if (data && data.view) { clearInterval(timer); onStart(matchId, data.view); return; }
+        if (searching && tick % 2 === 0) {
+          const r = await S.callMatch({ op: 'quick_play' });
+          if (r.ok && r.started) { clearInterval(timer); onStart(r.match_id, r.view); }
+          else if (r.ok && r.match_id) matchId = r.match_id;
+          else if (!r.ok) { clearInterval(timer); searching = false; msg = r.error || 'Recherche impossible.'; render(); }
+        }
       }, 2000);
     }
+    async function stopWaiting() { clearInterval(timer); const id = matchId; searching = false; code = null; matchId = null; if (id) await S.callMatch({ op: 'cancel_wait', match_id: id }); render(); loadList(); }
+    root.onchange = (e) => { if (e.target.id === 'chrono') chrono = e.target.checked; };
     root.onclick = async (e) => {
       const b = e.target.closest('[data-a], [data-resume]'); if (!b) return;
       if (b.dataset.resume) {
@@ -68,10 +84,15 @@
         return;
       }
       const a = b.dataset.a;
-      if (a === 'back') { clearInterval(timer); onBack(); }
-      else if (a === 'cancel') { clearInterval(timer); code = null; render(); loadList(); }
-      else if (a === 'create') {
-        busy = true; msg = ''; render(); const r = await S.callMatch({ op: 'create' }); busy = false;
+      if (a === 'back') { if (searching) await stopWaiting(); clearInterval(timer); onBack(); }
+      else if (a === 'cancel') await stopWaiting();
+      else if (a === 'quick') {
+        busy = true; msg = ''; render(); const r = await S.callMatch({ op: 'quick_play' }); busy = false;
+        if (!r.ok) { msg = r.error; render(); return; }
+        if (r.started) return onStart(r.match_id, r.view);
+        searching = true; matchId = r.match_id; render(); waitForOpponent();
+      } else if (a === 'create') {
+        busy = true; msg = ''; render(); const r = await S.callMatch({ op: 'create', chrono }); busy = false;
         if (!r.ok) { msg = r.error; render(); return; } code = r.code; matchId = r.match_id; render(); waitForOpponent();
       } else if (a === 'join') {
         const c = (root.querySelector('#codein').value || '').trim(); if (!c) { msg = 'Entre un code.'; render(); return; }
@@ -80,7 +101,7 @@
       }
     };
     render(); if (waiting) waitForOpponent(); else loadList();
-    return { destroy() { clearInterval(timer); } };
+    return { destroy() { clearInterval(timer); root.onchange = null; } };
   }
   window.PPOnline = { OnlineSession, mountLobby };
 })();

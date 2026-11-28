@@ -22,7 +22,7 @@
   // Demandes d'amis, invitations reçues, préférences (tutoriel vu ?). Interrogé toutes les quelques secondes.
   async function refreshInbox() {
     if (!state.profile) { state.inbox = { requests: 0, invites: [], prefs: null }; return; }
-    try { const r = await S.callMatch({ op: 'inbox' }); if (r && r.ok) state.inbox = { requests: r.requests | 0, invites: Array.isArray(r.invites) ? r.invites : [], prefs: r.prefs || null }; } catch (e) { /* hors ligne */ }
+    try { const r = await S.callMatch({ op: 'inbox' }); if (r && r.ok) state.inbox = { requests: r.requests | 0, invites: Array.isArray(r.invites) ? r.invites : [], prefs: r.prefs || null, live: r.live || null }; } catch (e) { /* hors ligne */ }
     renderBanner();
   }
   function startPolling() {
@@ -89,7 +89,15 @@
     };
   }
 
-  function local() { leave(); state.inGame = true; renderBanner(); state.current = window.PPBoard.mount(root, window.PPLocalSession(), { onBack: () => home() }); }
+  function local(fresh) {
+    const saved = fresh ? null : window.PPLocalSession.saved();
+    if (saved) {
+      leave(); root.innerHTML = `<div class="page"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Entraînement</h1><div class="panel"><h2>Une partie est en cours</h2><p class="note">Tu peux la reprendre là où tu l'avais laissée.</p><button class="big" data-a="resume">Reprendre la partie</button><button data-a="new">Nouvelle partie</button></div></div>`;
+      root.onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a; if (a === 'back') home(); else if (a === 'new') { try { localStorage.removeItem('pp-local-game'); } catch (x) { /* rien */ } local(true); } else if (a === 'resume') { leave(); state.inGame = true; renderBanner(); state.current = window.PPBoard.mount(root, window.PPLocalSession(saved), { onBack: () => home() }); } };
+      return;
+    }
+    leave(); state.inGame = true; renderBanner(); state.current = window.PPBoard.mount(root, window.PPLocalSession(), { onBack: () => home() });
+  }
   function auth(next) {
     leave(); window.PPAuth.mount(root, { onBack: () => home(), onDone: async () => { await refreshProfile(); await refreshRules(); if (!state.profile) return home('Connexion impossible.'); await refreshInbox(); startPolling(); if (state.inbox.prefs && !state.inbox.prefs.tutorial_done) return tutorial(false, next); goNext(next); } });
   }
@@ -106,7 +114,14 @@
   async function online(matchId, view) {
     leave(); state.inGame = true; renderBanner();
     const session = window.PPOnline.OnlineSession(matchId, state.profile.id, view);
-    const board = window.PPBoard.mount(root, session, { onBack: () => { session.stop(); state.inGame = false; lobby(); } });
+    const board = window.PPBoard.mount(root, session, { onBack: async () => {
+      const v = session.view();
+      if (v && v.clock && v.winner === null) { // partie chronométrée : pas de reprise, quitter = abandonner
+        if (!confirm('Quitter cette partie chronométrée = l\'abandonner (tu perds, sans nuggets). Continuer ?')) return;
+        await session.resign();
+      }
+      session.stop(); state.inGame = false; lobby();
+    } });
     state.current = { destroy() { session.stop(); board.destroy(); } };
     await session.start();
   }
@@ -136,6 +151,10 @@
     await refreshProfile(); await refreshRules();
     if (S.enabled) S.client.auth.onAuthStateChange(async (ev) => { if (ev === 'SIGNED_OUT') { state.profile = null; } });
     await refreshInbox(); startPolling();
+    if (state.profile && state.inbox.live) { // une partie chronométrée est en cours (page rechargée) : on y retourne tout de suite
+      const { data } = await S.client.from('match_views').select('view').eq('match_id', state.inbox.live).eq('user_id', state.profile.id).maybeSingle();
+      if (data && data.view) return online(state.inbox.live, data.view);
+    }
     if (state.profile && state.inbox.prefs && !state.inbox.prefs.tutorial_done) return tutorial(false);
     home();
   }

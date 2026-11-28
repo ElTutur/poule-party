@@ -11,21 +11,21 @@
   //        factory, instant (jouée directement), ble (action en plus du tour)
   const DEFS = {
     oeuf:            { name: 'Oeuf',            kind: 'egg',      gold: false, text: "Se pose sur un emplacement vide. C'est le début d'une évolution : Oeuf, puis Poussin, puis Poule." },
-    oeuf_or:         { name: 'Oeuf en Or',      kind: 'egg',      gold: true,  text: "Oeuf doré. Pose-le sur un emplacement vide, puis ajoute un Poussin en Or et une Poule en Or : la Poule cuite rapporte 3 fois plus." },
-    poussin:         { name: 'Poussin',         kind: 'chick',    gold: false, text: "Se pose sur un Oeuf. Attention : sur un Oeuf en Or, il casse la suite d'or." },
-    poussin_or:      { name: 'Poussin en Or',   kind: 'chick',    gold: true,  text: "Se pose sur un Oeuf en Or pour garder la suite d'or." },
+    oeuf_or:         { name: 'Oeuf en Or',      kind: 'egg',      gold: true,  text: "Oeuf doré, se pose sur un emplacement vide. Avec un Poussin en Or puis une Poule en Or, la Poule cuite rapporte 3 fois plus." },
+    poussin:         { name: 'Poussin',         kind: 'chick',    gold: false, text: "Se pose sur un Oeuf, classique ou en Or. Sur un Oeuf en Or, il brise la suite d'or." },
+    poussin_or:      { name: 'Poussin en Or',   kind: 'chick',    gold: true,  text: "Se pose sur n'importe quel Oeuf. Sur un Oeuf en Or, il garde la suite d'or ; sinon il compte comme un Poussin classique." },
     poussin_cuistot: { name: 'Poussin Cuistot', kind: 'chick',    gold: false, onPlay: 1, text: "Poussin classique qui rapporte +1 nugget tout de suite quand tu le poses sur un Oeuf." },
     pouss_infiltre:  { name: "Pouss'infiltré",  kind: 'infiltre', gold: false, text: "Poussin déguisé en Poule : se pose directement sur un Oeuf et compte comme une Poule. Il se cuit en usine sans passer par un Poussin." },
     poule:           { name: 'Poule',           kind: 'hen',      gold: false, text: "Se pose sur un Poussin. Une fois cuite dans une usine, elle rapporte des nuggets." },
     poule_rousse:    { name: 'Poule Rousse',    kind: 'hen',      gold: false, text: "Poule classique avec une autre couleur : elle fait exactement la même chose qu'une Poule." },
-    poule_or:        { name: 'Poule en Or',     kind: 'hen',      gold: true,  text: "Ne se pose que sur une suite d'or complète (Oeuf et Poussin en Or). Cuite, elle rapporte 3 fois plus qu'une Poule classique." },
+    poule_or:        { name: 'Poule en Or',     kind: 'hen',      gold: true,  text: "Se pose sur n'importe quel Poussin. Cuite, elle rapporte 3 fois plus seulement si l'Oeuf, le Poussin et la Poule sont tous en Or ; sinon c'est une Poule classique." },
     poule_espion:    { name: "Poul'espion",     kind: 'hen',      gold: false, spy: true, text: "Poule classique. Quand tu la poses, tu vois la main de ton adversaire." },
     poule_epique:    { name: "Poul'épique",     kind: 'hen',      gold: false, epic: true, text: "Compte comme une Poule en Or si l'Oeuf du dessous est en Or, même si la suite est brisée. Sinon, c'est une Poule classique." },
     usine:           { name: 'Usine',           kind: 'factory',  value: 1, text: "Se pose sur ton emplacement d'usine. Elle permet de cuire tes Poules : chacune rapporte 1 nugget." },
     usine_rouge:     { name: 'Usine Rouge',     kind: 'factory',  value: 2, text: "Se pose sur ton emplacement d'usine. Chaque Poule cuite rapporte 2 nuggets. Une seule par deck." },
     nugget:          { name: 'Nugget',          kind: 'instant',  value: 1, text: "Action immédiate : tu gagnes +1 nugget." },
     boite:           { name: 'Boîte de Nuggets',kind: 'instant',  value: 5, text: "Action immédiate : tu gagnes +5 nuggets." },
-    ble:             { name: 'Blé',             kind: 'ble',      text: "Bonus : en plus de ton action, tu peux poser une Poule de plus sur un Poussin ce tour-ci." },
+    ble:             { name: 'Blé',             kind: 'ble',      text: "Bonus : en plus de ton action, tu peux poser une Poule de plus ce tour-ci. Jouable seulement avec une Poule en main et un Poussin libre." },
   };
 
   // Composition du paquet (valeurs de départ à ajuster).

@@ -13,7 +13,16 @@
     let busy = false, toastTimer = null, drag = null;
 
     const view = () => session.view();
-    const rewardLine = (v) => !v.reward ? '' : v.reward.resigned ? '<p class="note">Tu as abandonné : pas de nuggets pour cette partie.</p>' : `<p><b>+${v.reward.gain} 🪙</b> ajoutés à ta réserve${v.reward.capped ? ' (plafond du jour atteint)' : ''}.</p>`;
+    const rewardLine = (v) => !v.reward ? '' : v.reward.timeout ? '<p class="note">Temps écoulé : pas de nuggets pour cette partie.</p>' : v.reward.resigned ? '<p class="note">Tu as abandonné : pas de nuggets pour cette partie.</p>' : `<p><b>+${v.reward.gain} 🪙</b> ajoutés à ta réserve${v.reward.capped ? ' (plafond du jour atteint)' : ''}.</p>`;
+    // Chrono (parties chronométrées) : temps restant du joueur i, d'après l'heure du serveur.
+    const fmt = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+    const skewOf = (v) => { if (v.clock && v.clock.now !== ui.clkNow) { ui.clkNow = v.clock.now; ui.skew = Date.parse(v.clock.now) - Date.now(); ui.claimed = false; } return ui.skew || 0; };
+    const leftOf = (v, i) => { const c = v.clock; let l = c.left[i]; if (v.winner === null && c.turn === i) l -= Date.now() + skewOf(v) - Date.parse(c.since); return l; };
+    const clockTimer = setInterval(() => {
+      const v = view(); if (!v || !v.clock || v.winner !== null) return;
+      [0, 1].forEach((i) => { const el = root.querySelector(`[data-clk="${i}"]`); if (el) { const l = leftOf(v, i); el.textContent = fmt(l); el.classList.toggle('low', l <= 30000); } });
+      if (leftOf(v, v.clock.turn) <= 0 && !ui.claimed && session.claimTimeout) { ui.claimed = true; session.claimTimeout().then((r) => { if (!r || !r.view) setTimeout(() => { ui.claimed = false; }, 2500); }).catch(() => { ui.claimed = false; }); }
+    }, 500);
     const canAct = (v) => !v.passing && v.winner === null && v.turn === v.me && !busy;
 
     function slotHtml(v, pi, i, mine, targets) {
@@ -51,10 +60,11 @@
       const direct = sel && ['factory', 'instant', 'ble'].includes(ui.selectedKind);
       const handHtml = v.passing
         ? Array.from({ length: hand.length || v.players[me].handCount }, () => '<div class="card back"><img src="assets/cards/dos.png" alt="" draggable="false"></div>').join('')
-        : hand.map((c) => `<div class="card ${c.uid === ui.selected ? 'selected' : ''}" data-uid="${c.uid}" data-id="${c.id}"><img src="${imgOf(c.id)}" alt="${esc(nameOf(c.id))}" draggable="false"><button class="bulb" data-bulb="${c.id}" aria-label="Que fait ${esc(nameOf(c.id))} ?">💡</button></div>`).join('');
+        : hand.map((c) => `<div class="card ${c.uid === ui.selected ? 'selected' : ''}" data-uid="${c.uid}" data-id="${c.id}"><img src="${imgOf(c.id)}" alt="${esc(nameOf(c.id))}" draggable="false"></div>`).join('');
       let status;
       if (v.winner !== null) status = `${esc(names[v.winner])} a gagné !`;
       else if (v.passing) status = '';
+      else if (ui.inspect) status = '💡 Touche la carte dont tu veux lire l\'effet';
       else if (v.turn !== me) status = `Tour de ${esc(names[v.turn])}…`;
       else if (ui.discardMode) status = 'Touche la carte à défausser';
       else if (sel && direct) status = `Appuie sur « Jouer » (ou glisse ${esc(nameOf(sel.id))} sur ton plateau)`;
@@ -63,11 +73,11 @@
       else status = 'À toi : joue une carte, cuis une Poule ou défausse';
       const infoId = ui.info || (sel && sel.id);
       const info = infoId ? `<b>${esc(nameOf(infoId))}</b> · ${esc((G.def({ id: infoId }) || {}).text || '')}` : '';
-      const pill = (pi) => `<span class="pill ${v.turn === pi ? 'active' : ''}">${esc(names[pi])} <b>${v.players[pi].nuggets}</b>/${v.rules ? v.rules.CONFIG.WIN : 20} 🍗</span>`;
+      const pill = (pi) => `<span class="pill ${v.turn === pi ? 'active' : ''}">${esc(names[pi])} <b>${v.players[pi].nuggets}</b>/${v.rules ? v.rules.CONFIG.WIN : 20} 🍗${v.clock ? ` <span class="clk" data-clk="${pi}">${fmt(leftOf(v, pi))}</span>` : ''}</span>`;
       const canPlayDirect = mineTurn && direct && G.targets(v, me, ui.selected).direct;
-      root.innerHTML = `<div class="game ${ui.discardMode ? 'discard-mode' : ''}">
+      root.innerHTML = `<div class="game ${ui.discardMode ? 'discard-mode' : ''} ${ui.inspect ? 'inspect' : ''}">
         <header class="bar">${opts.onBack ? '<button data-act="back" class="ghost">‹ Menu</button>' : ''}<div class="score">${pill(0)}${pill(1)}</div>
-          <div class="bar-btns"><button data-act="log" class="ghost">Journal</button><button data-act="rules" class="ghost">?</button></div></header>
+          <div class="bar-btns"><button data-act="bulb" class="bulb-main ${ui.inspect ? 'on' : ''}" aria-label="Lire l'effet d'une carte">💡</button><button data-act="log" class="ghost">Journal</button><button data-act="rules" class="ghost">?</button></div></header>
         ${boardHtml(v, op, false, `${esc(names[op])} · main ${v.players[op].handCount}`)}
         <div class="middle"><div class="status">${status}</div><div class="info">${info}</div>
           <div class="actions"><span class="pile">Pioche ${v.deckCount}</span><span class="pile pile-discard">Défausse ${v.discardCount}</span>
@@ -97,9 +107,9 @@
         <li>Premier à <b>${W.WIN} nuggets</b>.</li>
         <li>Chaque tour : <b>une action</b> (jouer une carte, cuire une Poule, ou défausser une carte pour en piocher une). Main complétée à ${W.HAND} en fin de tour.</li>
         <li>Un emplacement monte : Oeuf › Poussin › Poule. Il faut une <b>usine</b> pour cuire une Poule.</li>
-        <li><b>Suite d'or</b> : Oeuf, Poussin et Poule en Or ensemble, la Poule rapporte ×${W.GOLD_MULT}. Poussin classique sur Oeuf en Or : suite brisée.</li>
+        <li><b>Suite d'or</b> : Oeuf, Poussin et Poule tous en Or, la Poule rapporte ×${W.GOLD_MULT}. Une carte en Or posée sur une carte classique brise la suite : elle compte comme une carte classique.</li>
         <li><b>Pouss'infiltré</b> : se pose sur un Oeuf, compte comme une Poule. <b>Poul'épique</b> : Poule en Or si l'Oeuf dessous est en Or.</li>
-        <li><b>Blé</b> : une pose de Poule en plus ce tour.</li></ul><button class="big" data-act="closeoverlay">Fermer</button></div>`;
+        <li><b>Blé</b> : une pose de Poule en plus ce tour (il faut une Poule en main et un Poussin libre).</li></ul><button class="big" data-act="closeoverlay">Fermer</button></div>`;
       return '';
     }
 
@@ -124,6 +134,7 @@
         else if (a === 'restart') session.restart && (session.restart(), ui.selected = null, render());
         else if (a === 'go') { session.go(); render(); }
         else if (a === 'ack') act(() => session.ack());
+        else if (a === 'bulb') { ui.inspect = !ui.inspect; ui.selected = null; ui.discardMode = false; render(); }
         else if (a === 'log') { ui.log = true; render(); }
         else if (a === 'rules') { ui.rules = true; render(); }
         else if (a === 'closeoverlay') { ui.log = ui.rules = false; ui.card = null; render(); }
@@ -132,8 +143,7 @@
         else if (a === 'play' && ui.selected) act(() => session.play(ui.selected, 0));
         return;
       }
-      const bulb = e.target.closest('[data-bulb]');
-      if (bulb) { ui.card = bulb.dataset.bulb; render(); return; }
+      if (ui.inspect) { const t = e.target.closest('[data-id]'); if (t && !t.classList.contains('back')) { ui.card = t.dataset.id; ui.inspect = false; render(); } return; }
       const lay = e.target.closest('.layer[data-id]');
       if (lay && !ui.selected) { ui.card = lay.dataset.id; render(); return; }
       if (!canAct(v)) return;
@@ -156,7 +166,7 @@
     // ---------- glisser-déposer (souris et doigt) ----------
     root.addEventListener('pointerdown', (e) => {
       const v = view(); const card = e.target.closest('.hand .card:not(.back)');
-      if (e.target.closest('[data-bulb]')) return;
+      if (ui.inspect) return;
       if (!card || !canAct(v) || ui.discardMode || e.button > 0) return;
       const uid = +card.dataset.uid, sx = e.clientX, sy = e.clientY; let started = false, ghost = null;
       const targets = G.targets(v, v.me, uid); const kind = G.def({ id: card.dataset.id }).kind;
@@ -195,7 +205,7 @@
 
     session.onChange = render;
     render();
-    return { render, destroy() { root.innerHTML = ''; session.onChange = null; } };
+    return { render, destroy() { clearInterval(clockTimer); root.innerHTML = ''; session.onChange = null; } };
   }
   window.PPBoard = { mount, imgOf };
 })();

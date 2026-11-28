@@ -236,3 +236,20 @@ button.rk.you { background: #fff1c7; border-color: var(--hot); }
 .arrow { font-size: 2rem; font-weight: 800; }
 .tbody { font-size: 1.05rem; line-height: 1.45; margin: 0 4px; }
 .tlist { text-align: left; line-height: 1.5; padding-left: 20px; }
+
+/* chrono */
+.clk { font-variant-numeric: tabular-nums; background: var(--ink); color: #fff; border-radius: 999px; padding: 0 7px; margin-left: 2px; }
+.clk.low { background: var(--hot); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .55; } }
+
+/* ampoule unique : mode « lire l'effet d'une carte » */
+.bulb-main { background: #fff; padding: 0 10px; font-size: 1.2rem; }
+.bulb-main.on { background: var(--acc); box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--hot); }
+.game.inspect .hand .card:not(.back), .game.inspect .layer { outline: 3px dashed var(--hot); outline-offset: 2px; cursor: help; }
+/* barre de jeu compacte : Menu, scores (avec chrono), ampoule, journal, règles */
+.bar { flex-wrap: wrap; }
+.bar > button, .bar-btns button { padding: 0 9px; font-size: .85rem; min-width: 0; }
+.bar-btns { display: flex; gap: 4px; flex: none; }
+.bar .score { flex: 1 1 150px; }
+.bar .score { order: 3; flex: 1 1 100%; }
+.bar-btns { margin-left: auto; }

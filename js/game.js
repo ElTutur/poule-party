@@ -43,9 +43,13 @@
   }
 
   const isChainGold = (sl) => !!(sl.egg && sl.chick && def(sl.egg).gold && def(sl.chick).gold);
-  // Poule en Or, ou Poul'épique sur un Oeuf en Or
-  const isHenGold = (sl) => { if (!sl.hen) return false; const d = def(sl.hen); return !!(d.gold || (d.epic && sl.egg && def(sl.egg).gold)); };
+  // Une Poule rapporte le triple seulement si toute la suite est en Or (Oeuf, Poussin, Poule) ; les cartes en Or se posent aussi sur des cartes classiques.
+  // Poul'épique : compte comme Poule en Or dès que l'Oeuf dessous est en Or.
+  const isHenGold = (sl) => { if (!sl.hen) return false; const d = def(sl.hen); return !!((d.gold && sl.egg && sl.chick && def(sl.egg).gold && def(sl.chick).gold) || (d.epic && sl.egg && def(sl.egg).gold)); };
   const hasBleTarget = (p) => p.slots.some((sl) => sl.egg && sl.chick && !sl.hen);
+  const hasHen = (p) => p.hand.some((c) => def(c).kind === 'hen');
+  // Le Blé n'est jouable que s'il y a une Poule en main ET un Poussin sans Poule où la poser.
+  const bleUsable = (p) => hasBleTarget(p) && hasHen(p);
   const find = (p, cardUid) => p.hand.find((c) => c.uid === cardUid);
   const log = (s, msg) => { s.log.push(msg); if (s.log.length > 60) s.log.shift(); };
   const who = (pi) => `Joueur ${pi + 1}`;
@@ -55,7 +59,7 @@
     if (s.winner !== null) return 'Partie terminée';
     if (pi !== s.turn) return "Ce n'est pas ton tour";
     const p = s.players[pi]; const d = def(card); const k = d.kind;
-    if (k === 'ble') return hasBleTarget(p) ? null : 'Blé : aucun Poussin sans Poule';
+    if (k === 'ble') return bleUsable(p) ? null : (hasHen(p) ? 'Blé : aucun Poussin sans Poule' : 'Blé : il te faut une Poule en main');
     const usesExtra = k === 'hen' && s.extraHen > 0;
     if (!usesExtra && s.actionUsed) return 'Action déjà utilisée ce tour';
     if (k === 'factory' || k === 'instant') return null;
@@ -64,13 +68,11 @@
     if (k === 'egg') return sl.egg ? 'Emplacement occupé' : null;
     if (k === 'chick') {
       if (!sl.egg || sl.chick || sl.hen) return 'Il faut un Oeuf libre';
-      if (d.gold && !def(sl.egg).gold) return 'Poussin en Or : il faut un Oeuf en Or';
       return null;
     }
     if (k === 'infiltre') return (sl.egg && !sl.chick && !sl.hen) ? null : 'Il faut un Oeuf libre';
     if (k === 'hen') {
       if (!sl.egg || !sl.chick || sl.hen) return 'Il faut un Poussin sans Poule';
-      if (d.gold && !isChainGold(sl)) return "Poule en Or : il faut un Oeuf et un Poussin en Or";
       return null;
     }
     return 'Carte inconnue';
@@ -88,7 +90,7 @@
     const p = s.players[s.turn];
     const hens = p.hand.some((c) => def(c).kind === 'hen');
     if (s.extraHen > 0 && hens && hasBleTarget(p)) return true;
-    return p.hand.some((c) => def(c).kind === 'ble') && hasBleTarget(p);
+    return p.hand.some((c) => def(c).kind === 'ble') && bleUsable(p);
   }
   function afterAction(s, pi) {
     checkWin(s, pi);
