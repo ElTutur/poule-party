@@ -5,7 +5,7 @@
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const state = { profile: null, current: null, rulesFrom: 'intégrées' };
 
-  function leave() { if (state.current && state.current.destroy) state.current.destroy(); state.current = null; root.onclick = root.onsubmit = null; root.innerHTML = ''; }
+  function leave() { if (state.current && state.current.destroy) state.current.destroy(); state.current = null; root.onclick = root.onsubmit = root.onchange = null; root.innerHTML = ''; }
 
   // Règles du serveur (cartes suspendues, valeurs réglées par l'admin) si on est connecté à Supabase.
   async function refreshRules() {
@@ -21,17 +21,19 @@
 
   function home(msg) {
     leave();
-    const p = state.profile;
-    const account = !S.enabled
-      ? `<p class="note panel">Mode hors ligne : les comptes et le jeu en ligne s'activent en renseignant <code>js/config.js</code> (voir le guide d'installation).</p>`
-      : p ? `<div class="panel row2"><span>Connecté : <b>${esc(p.username)}</b>${p.role === 'admin' ? ' <span class="tag blue">admin</span>' : ''}<br>🪙 <b>${p.nuggets || 0}</b> nuggets${p.free_boosters ? ` · 🎁 ${p.free_boosters} booster offert` : ''}</span><button data-go="logout">Se déconnecter</button></div>` : '';
-    root.innerHTML = `<div class="page home"><img class="logo" src="assets/cards/dos.png" alt=""><h1>Poule Party</h1>
+    const p = state.profile, en = S.enabled;
+    const top = p ? `<div class="topbar"><span class="who-pill"><i class="avatar"></i><b>${esc(p.username)}</b>${p.role === 'admin' ? ' <span class="tag blue">admin</span>' : ''}</span><span class="coin-pill"><i class="coin"></i>${p.nuggets || 0}</span></div>` : '';
+    const tiles = !en ? '' : p
+      ? `<div class="tiles"><button class="tile" data-go="collection"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="20" height="27" rx="3" fill="#ffd54a"/><rect x="14" y="4" width="20" height="27" rx="3" fill="#fff"/></svg>Collection${p.free_boosters ? `<span class="badge">${p.free_boosters} offert${p.free_boosters > 1 ? 's' : ''}</span>` : ''}</button>
+        <button class="tile" data-go="local"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><circle cx="13" cy="14" r="5"/><circle cx="28" cy="14" r="5"/><path d="M4 33c1-8 17-8 18 0M20 33c1-8 15-8 16 0"/></svg>Entraînement</button></div>`
+      : `<button class="tile wide" data-go="auth">Se connecter / Créer un compte</button><button class="link" data-go="local">Entraînement (2 joueurs, 1 écran)</button>`;
+    root.innerHTML = `<div class="page home">${top}
+      <div class="hero"><img class="logo" src="assets/cards/dos.png" alt=""><h1>Poule Party</h1><span class="tagline">Le jeu de cartes de la ferme</span></div>
       ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
-      <div class="menu">
-        ${S.enabled ? `<button data-go="online">Jouer en ligne</button>${p ? '<button data-go="collection">Collection et boosters</button>' : '<button data-go="auth">Se connecter / Créer un compte</button>'}` : ''}
-        <button data-go="local" class="ghost">Entraînement (2 joueurs, 1 écran)</button>
-        ${p && p.role === 'admin' ? '<button data-go="admin">Administration</button>' : ''}
-      </div>${account}
+      ${en ? '<button class="cta" data-go="online"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M7 3l16 10L7 23z" fill="currentColor"/></svg>Jouer en ligne</button>' : `<p class="note panel">Mode hors ligne : les comptes et le jeu en ligne s'activent en renseignant <code>js/config.js</code> (voir le guide d'installation).</p><button class="cta" data-go="local">Entraînement</button>`}
+      ${tiles}
+      <div class="spacer"></div>
+      <div class="foot">${p && p.role === 'admin' ? '<button class="link" data-go="admin">Administration</button>' : '<span></span>'}${p ? '<button class="link" data-go="logout">Se déconnecter</button>' : ''}</div>
       <p class="note" style="text-align:center">Règles : ${state.rulesFrom} · prototype</p></div>`;
     root.onclick = async (e) => {
       const b = e.target.closest('[data-go]'); if (!b) return;

@@ -8,7 +8,7 @@
   const tagOf = (r) => `<span class="tag rar-${esc(r)}">${esc(D.RARITY_LABEL[r] || r)}</span>`;
 
   function mount(root, { me, onBack, onChanged }) {
-    const st = { tab: 'deck', data: null, draft: {}, msg: '', ok: true, busy: false, reveal: null };
+    const st = { tab: 'deck', colF: 'all', rarF: 'all', sortBy: 'rarity', sel: null, data: null, draft: {}, msg: '', ok: true, busy: false, reveal: null };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
     const cardsMap = () => Object.fromEntries(st.data.cards.map((c) => [c.id, c]));
     const baseCopies = () => { const base = st.data.collections.find((c) => c.is_base); const o = {}; st.data.links.filter((l) => base && l.collection_id === base.id).forEach((l) => { o[l.card_id] = l.copies; }); return o; };
@@ -46,12 +46,39 @@
     }
     function collectionTab() {
       const map = cardsMap(), owned = st.data.owned, base = baseCopies(), econ = st.data.economy;
-      const list = sorted(st.data.cards.filter((c) => (owned[c.id] || 0) > 0), map).map((c) => {
-        const have = owned[c.id], extra = have - (base[c.id] || 0), val = D.recycleValue(c.rarity, econ);
-        return `<div class="crow"><img src="${esc(imgOf(c))}" alt=""><div class="cname"><b>${esc(c.name)}</b> ${tagOf(c.rarity)}<br><span class="note">${have} exemplaire${have > 1 ? 's' : ''}${extra > 0 ? ` · ${extra} en plus du deck de base` : ''}</span></div>
-          <div class="step">${extra > 0 ? `<button data-recycle="${esc(c.id)}" ${st.busy ? 'disabled' : ''}>Recycler +${val} 🪙</button>` : '<span class="note">gardée</span>'}</div></div>`;
+      const cols = st.data.collections.filter((c) => c.is_base || c.released);
+      const inCol = (cid) => new Set(st.data.links.filter((l) => l.collection_id === cid && l.copies > 0).map((l) => l.card_id));
+      const colSets = Object.fromEntries(cols.map((c) => [c.id, inCol(c.id)]));
+      const visible = (c) => !c.suspended || (owned[c.id] || 0) > 0;
+      let pool = st.data.cards.filter(visible);
+      if (st.colF !== 'all' && colSets[st.colF]) pool = pool.filter((c) => colSets[st.colF].has(c.id));
+      const prog = (cs) => { const arr = [...cs].filter((id) => map[id] && visible(map[id])); const got = arr.filter((id) => (owned[id] || 0) > 0).length; return { got, total: arr.length }; };
+      const shown = st.rarF === 'all' ? pool : pool.filter((c) => c.rarity === st.rarF);
+      const cmp = { rarity: (a, b) => (RAR_ORDER[b.rarity] - RAR_ORDER[a.rarity]) || a.name.localeCompare(b.name), rarityAsc: (a, b) => (RAR_ORDER[a.rarity] - RAR_ORDER[b.rarity]) || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name), qty: (a, b) => ((owned[b.id] || 0) - (owned[a.id] || 0)) || a.name.localeCompare(b.name) }[st.sortBy];
+      const list = shown.slice().sort(cmp);
+      const colChips = [['all', 'Toutes les cartes']].concat(cols.map((c) => [c.id, c.name]));
+      const rarChips = [['all', 'Toutes']].concat(Object.keys(RAR_ORDER).map((r) => [r, D.RARITY_LABEL[r] || r]));
+      const chip = (attr, val, label, on) => `<button class="chip${on ? ' on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`;
+      const pr = st.colF !== 'all' && colSets[st.colF] ? prog(colSets[st.colF]) : prog(new Set(pool.map((c) => c.id)));
+      const pct = pr.total ? Math.round((100 * pr.got) / pr.total) : 0;
+      const grid = list.map((c) => {
+        const n = owned[c.id] || 0;
+        return n > 0
+          ? `<button class="cell rar-${esc(c.rarity)}${st.sel === c.id ? ' sel' : ''}" data-sel="${esc(c.id)}" aria-label="${esc(c.name)}, ${n} exemplaire${n > 1 ? 's' : ''}"><img src="${esc(imgOf(c))}" alt=""><i class="dot"></i><b class="qty">×${n}</b></button>`
+          : `<div class="cell locked rar-${esc(c.rarity)}" aria-label="${esc(c.name)} (non débloquée)"><img src="${esc(imgOf(c))}" alt=""><i class="dot"></i><svg class="lock" width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><rect x="7" y="15" width="20" height="14" rx="3" fill="#fff6dc"/><path d="M11 15v-4a6 6 0 0112 0v4"/></svg></div>`;
       }).join('');
-      return `<p class="note">${st.data.cards.filter((c) => (owned[c.id] || 0) > 0).length} cartes différentes. Les cartes du deck de base ne peuvent pas être recyclées ; seulement les exemplaires en plus.</p>${list}`;
+      let detail = '';
+      const sc = st.sel && map[st.sel];
+      if (sc && (owned[sc.id] || 0) > 0) {
+        const have = owned[sc.id], extra = have - (base[sc.id] || 0), val = D.recycleValue(sc.rarity, econ);
+        detail = `<div class="panel detail"><img src="${esc(imgOf(sc))}" alt=""><div><b>${esc(sc.name)}</b> ${tagOf(sc.rarity)}<br><span class="note">${have} exemplaire${have > 1 ? 's' : ''}${extra > 0 ? ` · ${extra} en plus du deck de base` : ' · cartes du deck de base : gardées'}</span><br>${extra > 0 ? `<button data-recycle="${esc(sc.id)}" ${st.busy ? 'disabled' : ''}>Recycler 1 → +${val} 🪙</button>` : ''}</div></div>`;
+      }
+      return `<div class="panel progress"><div class="row2"><b>${st.colF === 'all' ? 'Toutes les collections' : esc((cols.find((c) => c.id === st.colF) || {}).name)}</b><span style="text-align:right"><b>${pr.got} / ${pr.total}</b> débloquées</span></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></div>
+        <div class="chips">${colChips.map(([v, l]) => chip('col', v, l, st.colF === v)).join('')}</div>
+        <div class="chips">${rarChips.map(([v, l]) => chip('rar', v, l, st.rarF === v)).join('')}</div>
+        <div class="sortrow"><label for="sortby">Trier par</label><select id="sortby"><option value="rarity"${st.sortBy === 'rarity' ? ' selected' : ''}>Rareté (la plus rare d'abord)</option><option value="rarityAsc"${st.sortBy === 'rarityAsc' ? ' selected' : ''}>Rareté (la plus commune d'abord)</option><option value="name"${st.sortBy === 'name' ? ' selected' : ''}>Nom</option><option value="qty"${st.sortBy === 'qty' ? ' selected' : ''}>Quantité possédée</option></select></div>
+        <p class="note">Les cartes grisées avec un cadenas ne sont pas encore débloquées. Touche une carte pour voir les détails.</p>${detail}
+        <div class="cgrid">${grid || '<p class="note">Aucune carte.</p>'}</div>`;
     }
     function boostersTab() {
       const p = st.data.profile || {}, econ = st.data.economy, map = cardsMap();
@@ -88,6 +115,9 @@
       const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
       if (d.a === 'back') return onBack();
       if (d.tab) { st.tab = d.tab; st.msg = ''; return render(); }
+      if (d.col) { st.colF = d.col; return render(); }
+      if (d.rar) { st.rarF = d.rar; return render(); }
+      if (d.sel) { st.sel = st.sel === d.sel ? null : d.sel; return render(); }
       if (d.inc) { st.draft[d.inc] = (st.draft[d.inc] || 0) + 1; st.msg = ''; return render(); }
       if (d.dec) { st.draft[d.dec] = Math.max(0, (st.draft[d.dec] || 0) - 1); if (!st.draft[d.dec]) delete st.draft[d.dec]; st.msg = ''; return render(); }
       if (d.a === 'resetdeck') { st.draft = Object.assign({}, st.data.deck); st.msg = ''; return render(); }
@@ -108,9 +138,10 @@
         return load();
       }
     };
+    root.onchange = (e) => { if (e.target.id === 'sortby') { st.sortBy = e.target.value; render(); } };
     root.onsubmit = null;
     load();
-    return { destroy() { root.onclick = null; } };
+    return { destroy() { root.onclick = null; root.onchange = null; } };
   }
   window.PPCollection = { mount };
 })();
