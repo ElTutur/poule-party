@@ -176,3 +176,13 @@ button.link { background: none; border: 0; box-shadow: none; text-decoration: un
 .actions button { border-radius: 14px; }
 .board { background: rgba(255,255,255,.6); border: 3px solid var(--ink); border-radius: 16px; }
 .slot { border-color: rgba(91,58,18,.45); }
+
+/* descriptions de cartes */
+.bulb { position: absolute; top: -8px; right: -6px; min-height: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--ink); background: #fff; font-size: .8rem; line-height: 1; box-shadow: none; z-index: 5; }
+.hand .card { position: relative; }
+.cardinfo img { width: min(46vw, 180px); border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,.4); }
+.cardinfo p { margin: 6px 0; }
+.desc { margin: 6px 0; font-weight: 600; }
+.detail img.gray { filter: grayscale(1); opacity: .5; }
+.cell.locked { cursor: pointer; }
+.bulb::after { content: ''; position: absolute; inset: -9px; }

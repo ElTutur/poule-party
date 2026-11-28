@@ -51,7 +51,7 @@
       const direct = sel && ['factory', 'instant', 'ble'].includes(ui.selectedKind);
       const handHtml = v.passing
         ? Array.from({ length: hand.length || v.players[me].handCount }, () => '<div class="card back"><img src="assets/cards/dos.png" alt="" draggable="false"></div>').join('')
-        : hand.map((c) => `<div class="card ${c.uid === ui.selected ? 'selected' : ''}" data-uid="${c.uid}" data-id="${c.id}"><img src="${imgOf(c.id)}" alt="${esc(nameOf(c.id))}" draggable="false"></div>`).join('');
+        : hand.map((c) => `<div class="card ${c.uid === ui.selected ? 'selected' : ''}" data-uid="${c.uid}" data-id="${c.id}"><img src="${imgOf(c.id)}" alt="${esc(nameOf(c.id))}" draggable="false"><button class="bulb" data-bulb="${c.id}" aria-label="Que fait ${esc(nameOf(c.id))} ?">💡</button></div>`).join('');
       let status;
       if (v.winner !== null) status = `${esc(names[v.winner])} a gagné !`;
       else if (v.passing) status = '';
@@ -80,11 +80,18 @@
       </div>`;
     }
 
+    const KIND = { egg: 'Oeuf', chick: 'Poussin', infiltre: 'Poussin déguisé en Poule', hen: 'Poule', factory: 'Usine', instant: 'Action immédiate', ble: 'Bonus' };
+    function cardModal(id) {
+      const d = G.def({ id }) || {};
+      return `<div class="modal cardinfo"><img src="${imgOf(id)}" alt="${esc(d.name || id)}"><h2>${esc(d.name || id)}</h2><p class="note">${esc(KIND[d.kind] || '')}</p><p>${esc(d.text || 'Pas de description.')}</p><button class="big" data-act="closeoverlay">Fermer</button></div>`;
+    }
+
     function overlayHtml(v, names) {
       const W = v.rules ? v.rules.CONFIG : { WIN: 20, HAND: 5, GOLD_MULT: 3 };
       if (v.winner !== null) return `<div class="modal"><h2>🏆 ${esc(names[v.winner])} gagne !</h2><p>${v.players[v.winner].nuggets} nuggets en ${v.turnCount} tours.</p>${rewardLine(v)}${session.restart ? '<button class="big" data-act="restart">Rejouer</button>' : ''}<button class="big" data-act="back">Menu</button></div>`;
       if (v.reveal) return `<div class="modal"><h2>🕵️ Main de ${esc(names[1 - v.me])}</h2>${session.local ? `<p>${esc(names[v.me])} seul regarde l'écran !</p>` : ''}<div class="row">${v.reveal.cards.map((id) => `<img src="${imgOf(id)}" alt="${esc(nameOf(id))}">`).join('') || '<em>Main vide</em>'}</div><button class="big" data-act="ack">J'ai vu</button></div>`;
       if (v.passing) return `<div class="modal"><h2>${esc(names[v.me])}, à toi !</h2><p>${esc(v.passMsg || '')}</p><p>Passe l'écran, puis touche le bouton.</p><button class="big" data-act="go">Je suis ${esc(names[v.me])}</button></div>`;
+      if (ui.card) return cardModal(ui.card);
       if (ui.log) return `<div class="modal"><h2>Journal</h2><div class="logtext">${v.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div><button class="big" data-act="closeoverlay">Fermer</button></div>`;
       if (ui.rules) return `<div class="modal"><h2>Règles</h2><ul>
         <li>Premier à <b>${W.WIN} nuggets</b>.</li>
@@ -119,12 +126,16 @@
         else if (a === 'ack') act(() => session.ack());
         else if (a === 'log') { ui.log = true; render(); }
         else if (a === 'rules') { ui.rules = true; render(); }
-        else if (a === 'closeoverlay') { ui.log = ui.rules = false; render(); }
+        else if (a === 'closeoverlay') { ui.log = ui.rules = false; ui.card = null; render(); }
         else if (a === 'discard') { ui.discardMode = !ui.discardMode; ui.selected = null; render(); }
         else if (a === 'end') act(() => session.end());
         else if (a === 'play' && ui.selected) act(() => session.play(ui.selected, 0));
         return;
       }
+      const bulb = e.target.closest('[data-bulb]');
+      if (bulb) { ui.card = bulb.dataset.bulb; render(); return; }
+      const lay = e.target.closest('.layer[data-id]');
+      if (lay && !ui.selected) { ui.card = lay.dataset.id; render(); return; }
       if (!canAct(v)) return;
       const col = e.target.closest('[data-collect]');
       if (col) { act(() => session.collect(+col.dataset.collect)); return; }
@@ -145,6 +156,7 @@
     // ---------- glisser-déposer (souris et doigt) ----------
     root.addEventListener('pointerdown', (e) => {
       const v = view(); const card = e.target.closest('.hand .card:not(.back)');
+      if (e.target.closest('[data-bulb]')) return;
       if (!card || !canAct(v) || ui.discardMode || e.button > 0) return;
       const uid = +card.dataset.uid, sx = e.clientX, sy = e.clientY; let started = false, ghost = null;
       const targets = G.targets(v, v.me, uid); const kind = G.def({ id: card.dataset.id }).kind;

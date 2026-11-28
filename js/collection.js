@@ -31,7 +31,7 @@
       const chk = (ok, label) => `<li class="${ok ? 'good' : 'bad'}">${ok ? '✔' : '✖'} ${label}</li>`;
       const list = sorted(st.data.cards.filter((c) => (owned[c.id] || 0) > 0), map).map((c) => {
         const n = st.draft[c.id] || 0, have = owned[c.id] || 0, max = c.max_per_deck;
-        return `<div class="crow"><img src="${esc(imgOf(c))}" alt=""><div class="cname"><b>${esc(c.name)}</b> ${tagOf(c.rarity)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}<br><span class="note">possédées : ${have}${max != null ? ` · max ${max} par deck` : ''}</span></div>
+        return `<div class="crow"><img src="${esc(imgOf(c))}" alt=""><div class="cname"><b>${esc(c.name)}</b> ${tagOf(c.rarity)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}<br><span class="note">${esc(c.text || '')}</span><br><span class="note">possédées : ${have}${max != null ? ` · max ${max} par deck` : ''}</span></div>
           <div class="step"><button data-dec="${esc(c.id)}" ${n <= 0 ? 'disabled' : ''}>−</button><b>${n}</b><button data-inc="${esc(c.id)}" ${n >= have || (max != null && n >= max) ? 'disabled' : ''}>+</button></div></div>`;
       }).join('');
       const changed = !sameDeck(st.draft, st.data.deck);
@@ -65,13 +65,14 @@
         const n = owned[c.id] || 0;
         return n > 0
           ? `<button class="cell rar-${esc(c.rarity)}${st.sel === c.id ? ' sel' : ''}" data-sel="${esc(c.id)}" aria-label="${esc(c.name)}, ${n} exemplaire${n > 1 ? 's' : ''}"><img src="${esc(imgOf(c))}" alt=""><i class="dot"></i><b class="qty">×${n}</b></button>`
-          : `<div class="cell locked rar-${esc(c.rarity)}" aria-label="${esc(c.name)} (non débloquée)"><img src="${esc(imgOf(c))}" alt=""><i class="dot"></i><svg class="lock" width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><rect x="7" y="15" width="20" height="14" rx="3" fill="#fff6dc"/><path d="M11 15v-4a6 6 0 0112 0v4"/></svg></div>`;
+          : `<button class="cell locked rar-${esc(c.rarity)}${st.sel === c.id ? ' sel' : ''}" data-sel="${esc(c.id)}" aria-label="${esc(c.name)} (non débloquée)"><img src="${esc(imgOf(c))}" alt=""><i class="dot"></i><svg class="lock" width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><rect x="7" y="15" width="20" height="14" rx="3" fill="#fff6dc"/><path d="M11 15v-4a6 6 0 0112 0v4"/></svg></button>`;
       }).join('');
       let detail = '';
       const sc = st.sel && map[st.sel];
-      if (sc && (owned[sc.id] || 0) > 0) {
-        const have = owned[sc.id], extra = have - (base[sc.id] || 0), val = D.recycleValue(sc.rarity, econ);
-        detail = `<div class="panel detail"><img src="${esc(imgOf(sc))}" alt=""><div><b>${esc(sc.name)}</b> ${tagOf(sc.rarity)}<br><span class="note">${have} exemplaire${have > 1 ? 's' : ''}${extra > 0 ? ` · ${extra} en plus du deck de base` : ' · cartes du deck de base : gardées'}</span><br>${extra > 0 ? `<button data-recycle="${esc(sc.id)}" ${st.busy ? 'disabled' : ''}>Recycler 1 → +${val} 🪙</button>` : ''}</div></div>`;
+      if (sc) {
+        const have = owned[sc.id] || 0, extra = have - (base[sc.id] || 0), val = D.recycleValue(sc.rarity, econ);
+        const kd = { egg: 'Oeuf', chick: 'Poussin', infiltre: 'Poussin déguisé en Poule', hen: 'Poule', factory: 'Usine', instant: 'Action immédiate', ble: 'Bonus' }[sc.kind] || '';
+        detail = `<div class="panel detail"><img src="${esc(imgOf(sc))}" alt="" class="${have ? '' : 'gray'}"><div><b>${esc(sc.name)}</b> ${tagOf(sc.rarity)} <span class="note">${esc(kd)}</span><p class="desc">${esc(sc.text || 'Pas de description.')}</p>${have ? `<span class="note">${have} exemplaire${have > 1 ? 's' : ''}${extra > 0 ? ` · ${extra} en plus du deck de base` : ' · cartes du deck de base : gardées'}</span><br>${extra > 0 ? `<button data-recycle="${esc(sc.id)}" ${st.busy ? 'disabled' : ''}>Recycler 1 → +${val} 🪙</button>` : ''}` : '<span class="note">🔒 Pas encore débloquée : tu peux l\'obtenir dans les boosters.</span>'}</div></div>`;
       }
       return `<div class="panel progress"><div class="row2"><b>${st.colF === 'all' ? 'Toutes les collections' : esc((cols.find((c) => c.id === st.colF) || {}).name)}</b><span style="text-align:right"><b>${pr.got} / ${pr.total}</b> débloquées</span></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></div>
         <div class="chips">${colChips.map(([v, l]) => chip('col', v, l, st.colF === v)).join('')}</div>
