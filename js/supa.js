@@ -16,32 +16,35 @@
   // Règles actuelles du jeu de base, telles que l'administrateur les a réglées (cartes non suspendues, nombre d'exemplaires, valeurs).
   async function loadRules() {
     if (!client) return null;
-    const [cards, cc, base, st] = await Promise.all([
+    const [cards, cc, base, st, ser] = await Promise.all([
       client.from('cards').select('*'), client.from('collection_cards').select('*'),
       client.from('collections').select('id').eq('is_base', true).maybeSingle(), client.from('settings').select('*').eq('key', 'rules').maybeSingle(),
+      client.from('series').select('*'),
     ]);
     if (cards.error || cc.error || !base.data) return null;
-    return buildRules(cards.data, cc.data.filter((r) => r.collection_id === base.data.id), st.data && st.data.value);
+    return buildRules(cards.data, cc.data.filter((r) => r.collection_id === base.data.id), st.data && st.data.value, ser && !ser.error ? ser.data : null);
   }
-  function buildRules(cards, links, settings) {
+  function buildRules(cards, links, settings, series) {
     const DEFS = {}; const live = new Set();
     cards.forEach((c) => {
-      DEFS[c.id] = { name: c.name, kind: c.kind, gold: c.gold, text: c.text, image: c.image || undefined, spy: c.spy || undefined, epic: c.epic || undefined };
+      DEFS[c.id] = { name: c.name, kind: c.kind, gold: c.gold, series: c.series || undefined, text: c.text, image: c.image || undefined, spy: c.spy || undefined, epic: c.epic || undefined };
       if (c.value != null) DEFS[c.id].value = c.value;
       if (c.on_play != null) DEFS[c.id].onPlay = c.on_play;
       if (!c.suspended) live.add(c.id);
     });
     const DECK = {}; links.forEach((l) => { if (live.has(l.card_id) && l.copies > 0) DECK[l.card_id] = l.copies; });
-    return { CONFIG: Object.assign({ WIN: 20, HAND: 5, SLOTS: 4, GOLD_MULT: 3 }, settings || {}), DEFS, DECK };
+    const SERIES = {}; (series || []).forEach((r) => { SERIES[r.id] = { name: r.name, mult: r.multiplier }; });
+    if (!series) SERIES.or = { name: 'Or', mult: 3 };
+    return { CONFIG: Object.assign({ WIN: 20, HAND: 5, SLOTS: 4, GOLD_MULT: 3, SERIES }, settings || {}), DEFS, DECK };
   }
 
 
   // Tout ce qu'il faut pour l'écran Collection : cartes, cartes possédées, deck, collections de boosters, réglages, solde de nuggets.
   async function loadCollection(uid) {
-    const [cards, owned, deck, cols, links, st, prof, slots] = await Promise.all([
+    const [cards, owned, deck, cols, links, st, prof, slots, ser] = await Promise.all([
       client.from('cards').select('*'), client.from('player_cards').select('card_id, qty').eq('user_id', uid),
       client.from('player_decks').select('cards, slot').eq('user_id', uid).maybeSingle(), client.from('collections').select('*').order('created_at'),
-      client.from('collection_cards').select('*'), client.from('settings').select('*').in('key', ['deck', 'economy']), client.from('profiles').select('*').eq('id', uid).maybeSingle(), client.from('player_deck_slots').select('*').eq('user_id', uid),
+      client.from('collection_cards').select('*'), client.from('settings').select('*').in('key', ['deck', 'economy']), client.from('profiles').select('*').eq('id', uid).maybeSingle(), client.from('player_deck_slots').select('*').eq('user_id', uid), client.from('series').select('*').order('sort'),
     ]);
     const bad = [cards, owned, deck, cols, links, st, prof, slots].find((x) => x.error);
     if (bad) throw new Error(bad.error.message);
@@ -51,7 +54,7 @@
     const active = deck.data && deck.data.slot ? deck.data.slot : 1;
     const decks = [1, 2, 3, 4, 5].map((n) => { const row = (slots.data || []).find((r) => r.slot === n); return { slot: n, name: (row && row.name) || `Deck ${n}`, cards: row ? row.cards || {} : (n === active && deck.data ? deck.data.cards : {}) }; });
     return { cards: cards.data || [], owned: Object.fromEntries((owned.data || []).map((r) => [r.card_id, r.qty])), deck: deck.data ? deck.data.cards : {}, decks, active,
-      collections: cols.data || [], links: links.data || [], deckRules: D.rules(set.deck), economy: D.economy(set.economy), profile: prof.data };
+      series: ser && !ser.error ? ser.data || [] : [], collections: cols.data || [], links: links.data || [], deckRules: D.rules(set.deck), economy: D.economy(set.economy), profile: prof.data };
   }
 
   async function callMatch(body) {

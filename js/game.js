@@ -34,7 +34,7 @@
     for (const id in DECK) for (let i = 0; i < DECK[id]; i++) deck.push(makeCard(id));
     const s = {
       players: [0, 1].map(() => ({ hand: [], nuggets: 0, slots: Array.from({ length: CONFIG.SLOTS }, emptySlot), factory: null })),
-      deck: shuffle(deck, rng), discard: [], turn: 0, actionUsed: false, extraHen: 0,
+      deck: shuffle(deck, rng), discard: [], turn: 0, actionUsed: false, objectUsed: false, extraHen: 0,
       winner: null, turnCount: 1, reveal: null, log: [], rng,
       rules: { CONFIG, DEFS, DECK },
     };
@@ -42,11 +42,23 @@
     return s;
   }
 
-  const isChainGold = (sl) => !!(sl.egg && sl.chick && def(sl.egg).gold && def(sl.chick).gold);
-  // Une Poule rapporte le triple seulement si toute la suite est en Or (Oeuf, Poussin, Poule) ; les cartes en Or se posent aussi sur des cartes classiques.
-  // Poul'épique : compte comme Poule en Or dès que l'Oeuf dessous est en Or.
-  const isHenGold = (sl) => { if (!sl.hen) return false; const d = def(sl.hen); return !!((d.gold && sl.egg && sl.chick && def(sl.egg).gold && def(sl.chick).gold) || (d.epic && sl.egg && def(sl.egg).gold)); };
+  // Séries (or, et les suivantes) : chaque carte peut appartenir à une série. Une Poule rapporte le bonus de sa série
+  // seulement si l'Oeuf, le Poussin et la Poule sont tous de cette série. Les cartes d'une série se posent aussi sur des cartes
+  // classiques : la suite est alors brisée et la Poule compte comme classique. Poul'épique : bonus dès que l'Oeuf dessous est d'une série.
+  const serOf = (card) => { const d = def(card); return d.series || (d.gold ? 'or' : null); };
+  const seriesInfo = (id) => (CONFIG.SERIES && CONFIG.SERIES[id]) || {};
+  const multOf = (id) => seriesInfo(id).mult || CONFIG.GOLD_MULT || 3;
+  const chainSeries = (sl) => { if (!sl.egg || !sl.chick) return null; const a = serOf(sl.egg); return a && a === serOf(sl.chick) ? a : null; };
+  const slotSeries = (sl) => {
+    if (!sl.hen || !sl.egg) return null; const se = serOf(sl.egg); if (!se) return null;
+    if (def(sl.hen).epic) return se;
+    return sl.chick && serOf(sl.chick) === se && serOf(sl.hen) === se ? se : null;
+  };
+  const isChainGold = (sl) => !!chainSeries(sl);
+  const isHenGold = (sl) => !!slotSeries(sl);
+  const slotMult = (sl) => { const se = slotSeries(sl); return se ? multOf(se) : 1; };
   const hasBleTarget = (p) => p.slots.some((sl) => sl.egg && sl.chick && !sl.hen);
+  const isObject = (card) => { const k = def(card).kind; return k === 'instant' || k === 'ble'; };
   const hasHen = (p) => p.hand.some((c) => def(c).kind === 'hen');
   // Le Blé n'est jouable que s'il y a une Poule en main ET un Poussin sans Poule où la poser.
   const bleUsable = (p) => hasBleTarget(p) && hasHen(p);
@@ -59,10 +71,15 @@
     if (s.winner !== null) return 'Partie terminée';
     if (pi !== s.turn) return "Ce n'est pas ton tour";
     const p = s.players[pi]; const d = def(card); const k = d.kind;
-    if (k === 'ble') return bleUsable(p) ? null : (hasHen(p) ? 'Blé : aucun Poussin sans Poule' : 'Blé : il te faut une Poule en main');
+    // Les objets se jouent en plus de l'action, un seul par tour.
+    if (k === 'instant' || k === 'ble') {
+      if (s.objectUsed) return 'Un seul objet par tour';
+      if (k === 'ble') return bleUsable(p) ? null : (hasHen(p) ? 'Blé : aucun Poussin sans Poule' : 'Blé : il te faut une Poule en main');
+      return null;
+    }
     const usesExtra = k === 'hen' && s.extraHen > 0;
     if (!usesExtra && s.actionUsed) return 'Action déjà utilisée ce tour';
-    if (k === 'factory' || k === 'instant') return null;
+    if (k === 'factory') return null;
     const sl = p.slots[slotIdx];
     if (!sl) return 'Choisis un emplacement';
     if (k === 'egg') return sl.egg ? 'Emplacement occupé' : null;
@@ -82,15 +99,14 @@
 
   function endTurn(s) {
     refill(s, s.turn);
-    s.turn = 1 - s.turn; s.actionUsed = false; s.extraHen = 0; s.turnCount++;
+    s.turn = 1 - s.turn; s.actionUsed = false; s.objectUsed = false; s.extraHen = 0; s.turnCount++;
     log(s, `Tour du ${who(s.turn)}`);
   }
-  // Le tour continue seulement si une carte Blé ou une pose de Poule en plus est encore utilisable.
+  // Après l'action, le tour attend le bouton « Fin du tour » tant qu'un objet est encore jouable (ou une pose de Poule en plus grâce au Blé).
   function canContinue(s) {
     const p = s.players[s.turn];
-    const hens = p.hand.some((c) => def(c).kind === 'hen');
-    if (s.extraHen > 0 && hens && hasBleTarget(p)) return true;
-    return p.hand.some((c) => def(c).kind === 'ble') && bleUsable(p);
+    if (s.extraHen > 0 && hasHen(p) && hasBleTarget(p)) return true;
+    return !s.objectUsed && p.hand.some((c) => { const k = def(c).kind; return k === 'instant' || (k === 'ble' && bleUsable(p)); });
   }
   function afterAction(s, pi) {
     checkWin(s, pi);
@@ -105,7 +121,7 @@
     const d = def(card); const k = d.kind;
     p.hand.splice(p.hand.indexOf(card), 1);
     let usedAction = true;
-    if (k === 'ble') { s.extraHen++; s.discard.push(card); usedAction = false; log(s, `${who(pi)} joue Blé : une Poule en plus ce tour`); }
+    if (k === 'ble') { s.extraHen++; s.objectUsed = true; s.discard.push(card); usedAction = false; log(s, `${who(pi)} joue Blé : une Poule en plus ce tour`); }
     else if (k === 'egg') { p.slots[slotIdx].egg = card; log(s, `${who(pi)} pose ${d.name}`); }
     else if (k === 'chick') {
       p.slots[slotIdx].chick = card; log(s, `${who(pi)} pose ${d.name}`);
@@ -115,14 +131,14 @@
     else if (k === 'hen') {
       p.slots[slotIdx].hen = card;
       if (s.extraHen > 0) { s.extraHen--; usedAction = false; } 
-      log(s, `${who(pi)} pose ${d.name}${isHenGold(p.slots[slotIdx]) ? ' (compte comme Poule en Or)' : ''}`);
+      log(s, `${who(pi)} pose ${d.name}${isHenGold(p.slots[slotIdx]) ? ` (bonus de la série ${seriesInfo(slotSeries(p.slots[slotIdx])).name || slotSeries(p.slots[slotIdx])})` : ''}`);
       if (d.spy) { s.reveal = { for: pi, cards: s.players[1 - pi].hand.map((c) => c.id) }; log(s, `${who(pi)} voit la main de l'adversaire`); }
     }
     else if (k === 'factory') {
       if (p.factory) s.discard.push(p.factory);
       p.factory = card; log(s, `${who(pi)} pose ${d.name}`);
     }
-    else if (k === 'instant') { p.nuggets += d.value; s.discard.push(card); log(s, `${who(pi)} joue ${d.name} : +${d.value} nuggets`); }
+    else if (k === 'instant') { p.nuggets += d.value; s.objectUsed = true; usedAction = false; s.discard.push(card); log(s, `${who(pi)} joue ${d.name} : +${d.value} nuggets`); }
     if (usedAction) s.actionUsed = true;
     afterAction(s, pi);
     return { ok: true };
@@ -131,7 +147,7 @@
   function collectValue(s, pi, slotIdx) {
     const p = s.players[pi]; const sl = p.slots[slotIdx];
     if (!sl || !sl.hen || !p.factory) return 0;
-    return def(p.factory).value * (isHenGold(sl) ? CONFIG.GOLD_MULT : 1);
+    return def(p.factory).value * slotMult(sl);
   }
   function canCollect(s, pi, slotIdx) {
     if (s.winner !== null || pi !== s.turn || s.actionUsed) return false;
@@ -192,13 +208,13 @@
   function publicView(s, pi) {
     return {
       players: s.players.map((p, i) => ({ nuggets: p.nuggets, slots: p.slots, factory: p.factory, hand: i === pi ? p.hand : [], handCount: p.hand.length })),
-      turn: s.turn, actionUsed: s.actionUsed, extraHen: s.extraHen, winner: s.winner, turnCount: s.turnCount,
+      turn: s.turn, actionUsed: s.actionUsed, objectUsed: !!s.objectUsed, extraHen: s.extraHen, winner: s.winner, turnCount: s.turnCount,
       reveal: s.reveal && s.reveal.for === pi ? s.reveal : null,
       deckCount: s.deck.length, discardCount: s.discard.length, log: s.log.slice(-40),
       rules: { CONFIG, DEFS }, me: pi,
     };
   }
 
-  const api = { setRules, restore, publicView, createGame, canPlay, play, collect, canCollect, collectValue, discardDraw, end, targets, ackReveal, isHenGold, isChainGold, def, makeCard, CONFIG, DEFS };
+  const api = { setRules, restore, publicView, createGame, canPlay, play, collect, canCollect, collectValue, discardDraw, end, targets, ackReveal, isHenGold, isChainGold, slotMult, slotSeries, isObject, def, makeCard, CONFIG, DEFS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PPGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);

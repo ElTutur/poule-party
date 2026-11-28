@@ -8,7 +8,7 @@
   const tagOf = (r) => `<span class="tag rar-${esc(r)}">${esc(D.RARITY_LABEL[r] || r)}</span>`;
 
   function mount(root, { me, onBack, onChanged, tab }) {
-    const st = { slot: 1, drafts: {}, get draft() { return this.drafts[this.slot] || (this.drafts[this.slot] = {}); }, set draft(v) { this.drafts[this.slot] = v; }, tab: tab || 'deck', colF: 'all', rarF: 'all', sortBy: 'rarity', sel: null, data: null, msg: '', ok: true, busy: false, reveal: null };
+    const st = { slot: 1, drafts: {}, get draft() { return this.drafts[this.slot] || (this.drafts[this.slot] = {}); }, set draft(v) { this.drafts[this.slot] = v; }, tab: tab || 'deck', colF: 'all', rarF: 'all', catF: 'all', serF: 'all', sortBy: 'rarity', sel: null, data: null, msg: '', ok: true, busy: false, reveal: null };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
     const cardsMap = () => Object.fromEntries(st.data.cards.map((c) => [c.id, c]));
     const baseCopies = () => { const base = st.data.collections.find((c) => c.is_base); const o = {}; st.data.links.filter((l) => base && l.collection_id === base.id).forEach((l) => { o[l.card_id] = l.copies; }); return o; };
@@ -34,7 +34,7 @@
       const chk = (ok, label) => `<li class="${ok ? 'good' : 'bad'}">${ok ? '✔' : '✖'} ${label}</li>`;
       const list = sorted(st.data.cards.filter((c) => (owned[c.id] || 0) > 0), map).map((c) => {
         const n = st.draft[c.id] || 0, have = owned[c.id] || 0, max = c.max_per_deck;
-        return `<div class="crow"><img src="${esc(imgOf(c))}" alt=""><div class="cname"><b>${esc(c.name)}</b> ${tagOf(c.rarity)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}<br><span class="note">${esc(c.text || '')}</span><br><span class="note">possédées : ${have}${max != null ? ` · max ${max} par deck` : ''}</span></div>
+        return `<div class="crow"><img src="${esc(imgOf(c))}" alt=""><div class="cname"><b>${esc(c.name)}</b> ${tagOf(c.rarity)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}<br><span class="note">${esc(c.text || '')}</span><br><span class="note">${esc(D.CATEGORY_LABEL[D.categoryOf(c.kind)] || '')}${c.series ? ' · série ' + esc(((st.data.series || []).find((x) => x.id === c.series) || {}).name || c.series) : ''} · possédées : ${have}${max != null ? ` · max ${max} par deck` : ''}</span></div>
           <div class="step"><button data-dec="${esc(c.id)}" ${n <= 0 ? 'disabled' : ''}>−</button><b>${n}</b><button data-inc="${esc(c.id)}" ${n >= have || (max != null && n >= max) ? 'disabled' : ''}>+</button></div></div>`;
       }).join('');
       const saved = st.data.decks.find((d) => d.slot === st.slot), active = st.data.active, isActive = st.slot === active;
@@ -45,6 +45,7 @@
       return `${bar}<div class="panel"><h2>Deck : ${k.total}/${r.SIZE} cartes</h2>
         <ul class="checks">${chk(k.total === r.SIZE, `${k.total}/${r.SIZE} cartes`)}${Object.keys(r.MIN).map((kd) => chk(k.kinds[kd] >= r.MIN[kd], `${D.KIND_LABEL[kd]} : ${k.kinds[kd]} (minimum ${r.MIN[kd]})`)).join('')}
         ${chk(k.gray >= r.MIN_GRAY_FACTORY, `usines grises : ${k.gray} (minimum ${r.MIN_GRAY_FACTORY})`)}
+        ${Object.keys(r.OBJECT_CAPS).filter((rar) => (res.objRar[rar] || 0) > 0 || rar === 'classique' || rar === 'rare').map((rar) => chk((res.objRar[rar] || 0) <= r.OBJECT_CAPS[rar], `objets ${(D.RARITY_LABEL[rar] || rar).toLowerCase()}s : ${res.objRar[rar] || 0} (maximum ${r.OBJECT_CAPS[rar]})`)).join('')}
         ${Object.keys(r.CAPS).map((rar) => chk((k.rar[rar] || 0) <= r.CAPS[rar], `${D.RARITY_LABEL[rar]} : ${k.rar[rar] || 0} (maximum ${r.CAPS[rar]})`)).join('')}</ul>
         ${res.errors.filter((e) => /maximum par deck|Tu n'as que|Carte inconnue|Quantité/.test(e)).map((e) => `<p class="err">${esc(e)}</p>`).join('')}
         <div class="row2"><button class="big" data-a="savedeck" ${(res.ok || (!isActive && !hardErr)) && changed && !st.busy ? '' : 'disabled'}>Enregistrer</button><button data-a="resetdeck" ${changed ? '' : 'disabled'}>Annuler</button></div>
@@ -60,7 +61,10 @@
       let pool = st.data.cards.filter(visible);
       if (st.colF !== 'all' && colSets[st.colF]) pool = pool.filter((c) => colSets[st.colF].has(c.id));
       const prog = (cs) => { const arr = [...cs].filter((id) => map[id] && visible(map[id])); const got = arr.filter((id) => (owned[id] || 0) > 0).length; return { got, total: arr.length }; };
-      const shown = st.rarF === 'all' ? pool : pool.filter((c) => c.rarity === st.rarF);
+      let shown = st.rarF === 'all' ? pool : pool.filter((c) => c.rarity === st.rarF);
+      if (st.catF !== 'all') shown = shown.filter((c) => D.categoryOf(c.kind) === st.catF);
+      if (st.serF !== 'all') shown = shown.filter((c) => (c.series || 'none') === st.serF);
+      const seriesList = st.data.series || []; const serName = (id) => ((seriesList.find((x) => x.id === id) || {}).name) || id;
       const cmp = { rarity: (a, b) => (RAR_ORDER[b.rarity] - RAR_ORDER[a.rarity]) || a.name.localeCompare(b.name), rarityAsc: (a, b) => (RAR_ORDER[a.rarity] - RAR_ORDER[b.rarity]) || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name), qty: (a, b) => ((owned[b.id] || 0) - (owned[a.id] || 0)) || a.name.localeCompare(b.name) }[st.sortBy];
       const list = shown.slice().sort(cmp);
       const colChips = [['all', 'Toutes les cartes']].concat(cols.map((c) => [c.id, c.name]));
@@ -78,12 +82,14 @@
       const sc = st.sel && map[st.sel];
       if (sc) {
         const have = owned[sc.id] || 0, extra = have - (base[sc.id] || 0), val = D.recycleValue(sc.rarity, econ);
-        const kd = { egg: 'Oeuf', chick: 'Poussin', infiltre: 'Poussin déguisé en Poule', hen: 'Poule', factory: 'Usine', instant: 'Action immédiate', ble: 'Bonus' }[sc.kind] || '';
+        const kd = (D.CATEGORY_LABEL[D.categoryOf(sc.kind)] || '') + (sc.series ? ` · série ${serName(sc.series)}` : '');
         detail = `<div class="panel detail"><img src="${esc(imgOf(sc))}" alt="" class="${have ? '' : 'gray'}"><div><b>${esc(sc.name)}</b> ${tagOf(sc.rarity)} <span class="note">${esc(kd)}</span><p class="desc">${esc(sc.text || 'Pas de description.')}</p>${have ? `<span class="note">${have} exemplaire${have > 1 ? 's' : ''}${extra > 0 ? ` · ${extra} en plus du deck de base` : ' · cartes du deck de base : gardées'}</span><br>${extra > 0 ? `<button data-recycle="${esc(sc.id)}" ${st.busy ? 'disabled' : ''}>Recycler 1 → +${val} 🪙</button>` : ''}` : '<span class="note">🔒 Pas encore débloquée : tu peux l\'obtenir dans les boosters.</span>'}</div></div>`;
       }
       return `<div class="panel progress"><div class="row2"><b>${st.colF === 'all' ? 'Toutes les collections' : esc((cols.find((c) => c.id === st.colF) || {}).name)}</b><span style="text-align:right"><b>${pr.got} / ${pr.total}</b> débloquées</span></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></div>
         <div class="chips">${colChips.map(([v, l]) => chip('col', v, l, st.colF === v)).join('')}</div>
         <div class="chips">${rarChips.map(([v, l]) => chip('rar', v, l, st.rarF === v)).join('')}</div>
+        <div class="chips">${[['all', 'Toutes catégories']].concat(Object.entries(D.CATEGORY_LABEL)).map(([v, l]) => chip('cat', v, l, st.catF === v)).join('')}</div>
+        ${seriesList.length ? `<div class="chips">${[['all', 'Toutes séries']].concat(seriesList.map((x) => [x.id, x.name]), [['none', 'Sans série']]).map(([v, l]) => chip('ser', v, l, st.serF === v)).join('')}</div>` : ''}
         <div class="sortrow"><label for="sortby">Trier par</label><select id="sortby"><option value="rarity"${st.sortBy === 'rarity' ? ' selected' : ''}>Rareté (la plus rare d'abord)</option><option value="rarityAsc"${st.sortBy === 'rarityAsc' ? ' selected' : ''}>Rareté (la plus commune d'abord)</option><option value="name"${st.sortBy === 'name' ? ' selected' : ''}>Nom</option><option value="qty"${st.sortBy === 'qty' ? ' selected' : ''}>Quantité possédée</option></select></div>
         <p class="note">Les cartes grisées avec un cadenas ne sont pas encore débloquées. Touche une carte pour voir les détails.</p>${detail}
         <div class="cgrid">${grid || '<p class="note">Aucune carte.</p>'}</div>`;
@@ -126,6 +132,8 @@
       if (d.slot) { st.slot = +d.slot; st.touched = true; st.msg = ''; return render(); }
       if (d.col) { st.colF = d.col; return render(); }
       if (d.rar) { st.rarF = d.rar; return render(); }
+      if (d.cat) { st.catF = d.cat; return render(); }
+      if (d.ser) { st.serF = d.ser; return render(); }
       if (d.sel) { st.sel = st.sel === d.sel ? null : d.sel; return render(); }
       if (d.inc) { st.draft[d.inc] = (st.draft[d.inc] || 0) + 1; st.msg = ''; return render(); }
       if (d.dec) { st.draft[d.dec] = Math.max(0, (st.draft[d.dec] || 0) - 1); if (!st.draft[d.dec]) delete st.draft[d.dec]; st.msg = ''; return render(); }

@@ -69,8 +69,8 @@
       else if (ui.discardMode) status = 'Touche la carte à défausser';
       else if (sel && direct) status = `Appuie sur « Jouer » (ou glisse ${esc(nameOf(sel.id))} sur ton plateau)`;
       else if (sel) status = `Glisse ${esc(nameOf(sel.id))} sur un emplacement vert, ou touche-le`;
-      else if (v.actionUsed) status = v.extraHen > 0 ? 'Blé : pose une Poule en plus, ou termine ton tour' : 'Action faite. Blé ? Sinon termine ton tour';
-      else status = 'À toi : joue une carte, cuis une Poule ou défausse';
+      else if (v.actionUsed) status = v.extraHen > 0 ? 'Blé : pose une Poule en plus, ou termine ton tour' : (v.objectUsed ? 'Action faite. Termine ton tour' : 'Action faite. Un objet à jouer ? Sinon termine ton tour');
+      else status = v.objectUsed ? 'À toi : joue une carte, cuis une Poule ou défausse' : 'À toi : joue une carte, cuis une Poule ou défausse (et un objet en plus si tu veux)';
       const infoId = ui.info || (sel && sel.id);
       const info = infoId ? `<b>${esc(nameOf(infoId))}</b> · ${esc((G.def({ id: infoId }) || {}).text || '')}` : '';
       const pill = (pi) => `<span class="pill ${v.turn === pi ? 'active' : ''}">${esc(names[pi])} <b>${v.players[pi].nuggets}</b>/${v.rules ? v.rules.CONFIG.WIN : 20} 🍗${v.clock ? ` <span class="clk" data-clk="${pi}">${fmt(leftOf(v, pi))}</span>` : ''}</span>`;
@@ -90,10 +90,10 @@
       </div>`;
     }
 
-    const KIND = { egg: 'Oeuf', chick: 'Poussin', infiltre: 'Poussin déguisé en Poule', hen: 'Poule', factory: 'Usine', instant: 'Action immédiate', ble: 'Bonus' };
+    const KIND = { egg: 'Oeuf', chick: 'Poussin', infiltre: 'Poussin déguisé en Poule', hen: 'Poule', factory: 'Usine', instant: 'Objet : nuggets', ble: 'Objet : bonus' };
     function cardModal(id) {
-      const d = G.def({ id }) || {};
-      return `<div class="modal cardinfo"><img src="${imgOf(id)}" alt="${esc(d.name || id)}"><h2>${esc(d.name || id)}</h2><p class="note">${esc(KIND[d.kind] || '')}</p><p>${esc(d.text || 'Pas de description.')}</p><button class="big" data-act="closeoverlay">Fermer</button></div>`;
+      const d = G.def({ id }) || {}; const cfg = (view().rules && view().rules.CONFIG) || {}; const serie = d.series || (d.gold ? 'or' : null);
+      return `<div class="modal cardinfo"><img src="${imgOf(id)}" alt="${esc(d.name || id)}"><h2>${esc(d.name || id)}</h2><p class="note">${esc(KIND[d.kind] || '')}${serie ? ' · série ' + esc(((cfg.SERIES || {})[serie] || {}).name || serie) : ''}</p><p>${esc(d.text || 'Pas de description.')}</p><button class="big" data-act="closeoverlay">Fermer</button></div>`;
     }
 
     function overlayHtml(v, names) {
@@ -107,7 +107,8 @@
         <li>Premier à <b>${W.WIN} nuggets</b>.</li>
         <li>Chaque tour : <b>une action</b> (jouer une carte, cuire une Poule, ou défausser une carte pour en piocher une). Main complétée à ${W.HAND} en fin de tour.</li>
         <li>Un emplacement monte : Oeuf › Poussin › Poule. Il faut une <b>usine</b> pour cuire une Poule.</li>
-        <li><b>Suite d'or</b> : Oeuf, Poussin et Poule tous en Or, la Poule rapporte ×${W.GOLD_MULT}. Une carte en Or posée sur une carte classique brise la suite : elle compte comme une carte classique.</li>
+        <li><b>Séries</b> (comme l'Or) : si l'Oeuf, le Poussin et la Poule sont de la même série, la Poule rapporte plus (×${(W.SERIES && W.SERIES.or && W.SERIES.or.mult) || W.GOLD_MULT} pour l'Or). Une carte de série posée sur une carte classique brise la suite : elle compte comme une carte classique.</li>
+        <li><b>Objets</b> (Blé, Nugget…) : un seul par tour, en plus de ton action.</li>
         <li><b>Pouss'infiltré</b> : se pose sur un Oeuf, compte comme une Poule. <b>Poul'épique</b> : Poule en Or si l'Oeuf dessous est en Or.</li>
         <li><b>Blé</b> : une pose de Poule en plus ce tour (il faut une Poule en main et un Poussin libre).</li></ul><button class="big" data-act="closeoverlay">Fermer</button></div>`;
       return '';
