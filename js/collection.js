@@ -8,7 +8,7 @@
   const tagOf = (r) => `<span class="tag rar-${esc(r)}">${esc(D.RARITY_LABEL[r] || r)}</span>`;
 
   function mount(root, { me, onBack, onChanged }) {
-    const st = { tab: 'deck', colF: 'all', rarF: 'all', sortBy: 'rarity', sel: null, data: null, draft: {}, msg: '', ok: true, busy: false, reveal: null };
+    const st = { slot: 1, drafts: {}, get draft() { return this.drafts[this.slot] || (this.drafts[this.slot] = {}); }, set draft(v) { this.drafts[this.slot] = v; }, tab: 'deck', colF: 'all', rarF: 'all', sortBy: 'rarity', sel: null, data: null, msg: '', ok: true, busy: false, reveal: null };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
     const cardsMap = () => Object.fromEntries(st.data.cards.map((c) => [c.id, c]));
     const baseCopies = () => { const base = st.data.collections.find((c) => c.is_base); const o = {}; st.data.links.filter((l) => base && l.collection_id === base.id).forEach((l) => { o[l.card_id] = l.copies; }); return o; };
@@ -16,7 +16,10 @@
 
     async function load(keepDraft) {
       try { st.data = await S.loadCollection(me.id); } catch (e) { say('Chargement impossible : ' + e.message, false); st.data = st.data || null; }
-      if (st.data && !keepDraft) st.draft = Object.assign({}, st.data.deck);
+      if (st.data) {
+        if (!keepDraft) { st.drafts = {}; st.data.decks.forEach((d) => { st.drafts[d.slot] = Object.assign({}, d.cards); }); if (!st.touched) st.slot = st.data.active; }
+        else st.data.decks.forEach((d) => { if (!st.drafts[d.slot]) st.drafts[d.slot] = Object.assign({}, d.cards); });
+      }
       render();
     }
     const sorted = (list, map) => list.slice().sort((a, b) => (KIND_ORDER[map[a.id].kind] - KIND_ORDER[map[b.id].kind]) || (RAR_ORDER[map[a.id].rarity] - RAR_ORDER[map[b.id].rarity]) || a.name.localeCompare(b.name));
@@ -34,14 +37,18 @@
         return `<div class="crow"><img src="${esc(imgOf(c))}" alt=""><div class="cname"><b>${esc(c.name)}</b> ${tagOf(c.rarity)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}<br><span class="note">${esc(c.text || '')}</span><br><span class="note">possédées : ${have}${max != null ? ` · max ${max} par deck` : ''}</span></div>
           <div class="step"><button data-dec="${esc(c.id)}" ${n <= 0 ? 'disabled' : ''}>−</button><b>${n}</b><button data-inc="${esc(c.id)}" ${n >= have || (max != null && n >= max) ? 'disabled' : ''}>+</button></div></div>`;
       }).join('');
-      const changed = !sameDeck(st.draft, st.data.deck);
-      return `<div class="panel"><h2>Deck : ${k.total}/${r.SIZE} cartes</h2>
+      const saved = st.data.decks.find((d) => d.slot === st.slot), active = st.data.active, isActive = st.slot === active;
+      const hardErr = res.errors.some((e) => /maximum par deck|Tu n'as que|Carte inconnue|Quantité/.test(e));
+      const changed = !sameDeck(st.draft, saved.cards); const savedRes = D.validateDeck(saved.cards, map, owned, r);
+      const bar = `<div class="chips decks">${st.data.decks.map((d) => `<button class="chip${d.slot === st.slot ? ' on' : ''}" data-slot="${d.slot}">${d.slot === st.data.active ? '⭐ ' : ''}${esc(d.name)}</button>`).join('')}</div>
+        <div class="sortrow"><label for="dname">Nom</label><input id="dname" maxlength="20" value="${esc(saved.name)}"><button data-a="rename" ${st.busy ? 'disabled' : ''}>Renommer</button></div>`;
+      return `${bar}<div class="panel"><h2>Deck : ${k.total}/${r.SIZE} cartes</h2>
         <ul class="checks">${chk(k.total === r.SIZE, `${k.total}/${r.SIZE} cartes`)}${Object.keys(r.MIN).map((kd) => chk(k.kinds[kd] >= r.MIN[kd], `${D.KIND_LABEL[kd]} : ${k.kinds[kd]} (minimum ${r.MIN[kd]})`)).join('')}
         ${chk(k.gray >= r.MIN_GRAY_FACTORY, `usines grises : ${k.gray} (minimum ${r.MIN_GRAY_FACTORY})`)}
         ${Object.keys(r.CAPS).map((rar) => chk((k.rar[rar] || 0) <= r.CAPS[rar], `${D.RARITY_LABEL[rar]} : ${k.rar[rar] || 0} (maximum ${r.CAPS[rar]})`)).join('')}</ul>
         ${res.errors.filter((e) => /maximum par deck|Tu n'as que|Carte inconnue|Quantité/.test(e)).map((e) => `<p class="err">${esc(e)}</p>`).join('')}
-        <div class="row2"><button class="big" data-a="savedeck" ${res.ok && changed && !st.busy ? '' : 'disabled'}>Enregistrer le deck</button><button data-a="resetdeck" ${changed ? '' : 'disabled'}>Annuler</button></div>
-        ${!changed && !res.ok ? '<p class="note">Ton deck enregistré n\'est plus valide : corrige-le pour jouer en ligne.</p>' : ''}</div>
+        <div class="row2"><button class="big" data-a="savedeck" ${(res.ok || (!isActive && !hardErr)) && changed && !st.busy ? '' : 'disabled'}>Enregistrer</button><button data-a="resetdeck" ${changed ? '' : 'disabled'}>Annuler</button></div>
+        ${!isActive ? `<button class="big wide" data-a="equip" ${savedRes.ok && !changed && !st.busy ? '' : 'disabled'}>Équiper ce deck pour jouer</button>${!savedRes.ok ? '<p class="note">Ce deck n\'est pas complet : tu peux l\'enregistrer en brouillon, mais il faudra le compléter pour l\'équiper.</p>' : changed ? '<p class="note">Enregistre d\'abord tes changements.</p>' : ''}` : (!res.ok && !changed ? '<p class="note">Ton deck équipé n\'est plus valide : corrige-le pour jouer en ligne.</p>' : '<p class="note">⭐ C\'est ton deck équipé : il sera utilisé pour tes parties.</p>')}</div>
         <p class="note">Pendant une partie, ton deck et celui de ton adversaire sont mélangés. Un recolor compte comme la carte classique qu'il remplace.</p>${list}`;
     }
     function collectionTab() {
@@ -116,17 +123,29 @@
       const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
       if (d.a === 'back') return onBack();
       if (d.tab) { st.tab = d.tab; st.msg = ''; return render(); }
+      if (d.slot) { st.slot = +d.slot; st.touched = true; st.msg = ''; return render(); }
       if (d.col) { st.colF = d.col; return render(); }
       if (d.rar) { st.rarF = d.rar; return render(); }
       if (d.sel) { st.sel = st.sel === d.sel ? null : d.sel; return render(); }
       if (d.inc) { st.draft[d.inc] = (st.draft[d.inc] || 0) + 1; st.msg = ''; return render(); }
       if (d.dec) { st.draft[d.dec] = Math.max(0, (st.draft[d.dec] || 0) - 1); if (!st.draft[d.dec]) delete st.draft[d.dec]; st.msg = ''; return render(); }
-      if (d.a === 'resetdeck') { st.draft = Object.assign({}, st.data.deck); st.msg = ''; return render(); }
+      if (d.a === 'resetdeck') { st.draft = Object.assign({}, st.data.decks.find((x) => x.slot === st.slot).cards); st.msg = ''; return render(); }
       if (d.a === 'closereveal') { st.reveal = null; return render(); }
+      if (d.a === 'rename') {
+        const nm = (root.querySelector('#dname') || {}).value;
+        const r = await act(() => S.callMatch({ op: 'rename_deck', slot: st.slot, name: nm }));
+        if (!r || !r.ok) say((r && r.error) || 'Renommage impossible.', false); else say('Deck renommé.');
+        return load(true);
+      }
+      if (d.a === 'equip') {
+        const r = await act(() => S.callMatch({ op: 'equip_deck', slot: st.slot }));
+        if (!r || !r.ok) say((r && r.error) || 'Impossible d\'équiper ce deck.', false); else say('Deck équipé.');
+        return load(true);
+      }
       if (d.a === 'savedeck') {
-        const r = await act(() => S.callMatch({ op: 'save_deck', cards: st.draft }));
-        if (!r || !r.ok) say((r && r.error) || 'Enregistrement impossible.', false); else say('Deck enregistré.');
-        return load(!(r && r.ok));
+        const r = await act(() => S.callMatch({ op: 'save_deck', slot: st.slot, cards: st.draft }));
+        if (!r || !r.ok) say((r && r.error) || 'Enregistrement impossible.', false); else say(r.valid === false ? 'Brouillon enregistré (deck incomplet).' : 'Deck enregistré.');
+        return load(true);
       }
       if (d.recycle) {
         const r = await act(() => S.callMatch({ op: 'recycle', card_id: d.recycle, qty: 1 }));

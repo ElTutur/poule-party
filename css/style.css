@@ -186,3 +186,9 @@ button.link { background: none; border: 0; box-shadow: none; text-decoration: un
 .detail img.gray { filter: grayscale(1); opacity: .5; }
 .cell.locked { cursor: pointer; }
 .bulb::after { content: ''; position: absolute; inset: -9px; }
+
+/* decks multiples */
+.chips.decks { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+.chips.decks .chip { white-space: nowrap; flex: none; }
+.sortrow input { min-height: 44px; flex: 1; }
+button.wide { width: 100%; }

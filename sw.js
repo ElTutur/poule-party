@@ -1,5 +1,5 @@
 // Service worker : garde le jeu disponible hors ligne. Les appels au serveur (comptes, parties) ne sont jamais mis en cache.
-const CACHE = 'poule-party-v4';
+const CACHE = 'poule-party-v5';
 const ASSETS = ['./', './index.html', './css/style.css', './manifest.webmanifest', './js/config.js', './js/vendor/supabase.js', './js/cards.js', './js/game.js', './js/decks.js', './js/board.js', './js/session-local.js', './js/supa.js', './js/auth.js', './js/online.js', './js/admin.js', './js/collection.js', './js/app.js',
   ...['oeuf', 'oeuf_or', 'poussin', 'poussin_or', 'poussin_cuistot', 'pouss_infiltre', 'poule', 'poule_rousse', 'poule_or', 'poule_espion', 'poule_epique', 'usine', 'usine_rouge', 'nugget', 'boite', 'ble', 'dos'].map((i) => `./assets/cards/${i}.png`), './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
