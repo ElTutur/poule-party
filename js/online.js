@@ -36,15 +36,15 @@
     return s;
   }
 
-  function mountLobby(root, { user, onBack, onStart }) {
-    let msg = '', code = null, matchId = null, list = [], busy = false, timer = null;
+  function mountLobby(root, { user, onBack, onStart, waiting }) {
+    let msg = '', code = waiting ? waiting.code : null, matchId = waiting ? waiting.match_id : null, list = [], busy = false, timer = null;
     async function loadList() {
       const { data } = await S.client.from('matches').select('id, code, status, p0, p1, updated_at').in('status', ['waiting', 'playing']).order('updated_at', { ascending: false });
       list = data || []; render();
     }
     function render() {
       root.innerHTML = `<div class="page"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Jouer en ligne</h1>
-        ${code ? `<div class="panel"><p>Donne ce code à ton adversaire :</p><div class="code">${esc(code)}</div><p class="note">En attente de l'adversaire…</p><button data-a="cancel" class="ghost">Annuler</button></div>` : `
+        ${code ? `<div class="panel"><p>Donne ce code à ton adversaire :</p><div class="code">${esc(code)}</div><p class="note">En attente de l'adversaire… ${waiting ? 'Ton ami a reçu l\'invitation : il peut aussi saisir ce code.' : ''}</p><button data-a="cancel" class="ghost">Annuler</button></div>` : `
         <div class="panel"><h2>Créer une partie</h2><p class="note">Tu reçois un code à donner à un ami.</p><button class="big" data-a="create" ${busy ? 'disabled' : ''}>Créer une partie</button></div>
         <div class="panel"><h2>Rejoindre avec un code</h2><div class="row2"><input id="codein" maxlength="5" placeholder="CODE" style="text-transform:uppercase;letter-spacing:.2rem"><button data-a="join" ${busy ? 'disabled' : ''}>Rejoindre</button></div></div>`}
         <p class="err">${esc(msg)}</p>
@@ -79,7 +79,7 @@
         if (!r.ok) { msg = r.error; render(); return; } onStart(r.match_id, r.view);
       }
     };
-    render(); loadList();
+    render(); if (waiting) waitForOpponent(); else loadList();
     return { destroy() { clearInterval(timer); } };
   }
   window.PPOnline = { OnlineSession, mountLobby };

@@ -7,8 +7,8 @@
   const RAR_ORDER = { classique: 0, rare: 1, or: 2, speciale: 3, nugget: 4 };
   const tagOf = (r) => `<span class="tag rar-${esc(r)}">${esc(D.RARITY_LABEL[r] || r)}</span>`;
 
-  function mount(root, { me, onBack, onChanged }) {
-    const st = { slot: 1, drafts: {}, get draft() { return this.drafts[this.slot] || (this.drafts[this.slot] = {}); }, set draft(v) { this.drafts[this.slot] = v; }, tab: 'deck', colF: 'all', rarF: 'all', sortBy: 'rarity', sel: null, data: null, msg: '', ok: true, busy: false, reveal: null };
+  function mount(root, { me, onBack, onChanged, tab }) {
+    const st = { slot: 1, drafts: {}, get draft() { return this.drafts[this.slot] || (this.drafts[this.slot] = {}); }, set draft(v) { this.drafts[this.slot] = v; }, tab: tab || 'deck', colF: 'all', rarF: 'all', sortBy: 'rarity', sel: null, data: null, msg: '', ok: true, busy: false, reveal: null };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
     const cardsMap = () => Object.fromEntries(st.data.cards.map((c) => [c.id, c]));
     const baseCopies = () => { const base = st.data.collections.find((c) => c.is_base); const o = {}; st.data.links.filter((l) => base && l.collection_id === base.id).forEach((l) => { o[l.card_id] = l.copies; }); return o; };

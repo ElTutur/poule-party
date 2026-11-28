@@ -1,12 +1,14 @@
 // Règles de collection, de deck et de booster de Poule Party : sans écran, utilisées par l'appli ET par le serveur.
 (function (root) {
   const DECK_RULES = { SIZE: 45, MIN: { egg: 10, chick: 10, hen: 8, factory: 2 }, MIN_GRAY_FACTORY: 1, CAPS: { rare: 6, or: 6, speciale: 2, nugget: 4 } };
-  const ECONOMY = { BOOSTER_PRICE: 50, SPECIAL_CHANCE: 0.25, DAILY_CAP: 100, RECYCLE: { classique: 5, rare: 15, or: 20, speciale: 30, nugget: 5 } };
+  const ECONOMY = { BOOSTER_PRICE: 50, SPECIAL_CHANCE: 0.25, DAILY_CAP: 100, RECYCLE: { classique: 5, rare: 15, or: 20, speciale: 30, nugget: 5 },
+    // Boutique : prix d'une carte à l'unité selon sa rareté ; nombre de cartes du jour ; achats max par carte et par jour.
+    SHOP: { classique: 20, rare: 60, or: 150, speciale: 400, nugget: 20, DAILY_CLASSIQUE: 2, DAILY_RARE: 2, DAILY_LIMIT: 3 } };
   const RARITY_LABEL = { classique: 'Classique', rare: 'Rare', or: 'Or', speciale: 'Spéciale', nugget: 'Nuggets' };
   const KIND_LABEL = { egg: 'oeufs', chick: 'poussins', hen: 'poules', factory: 'usines' };
 
   const rules = (r) => Object.assign({}, DECK_RULES, r || {}, { MIN: Object.assign({}, DECK_RULES.MIN, (r || {}).MIN), CAPS: Object.assign({}, DECK_RULES.CAPS, (r || {}).CAPS) });
-  const economy = (e) => Object.assign({}, ECONOMY, e || {}, { RECYCLE: Object.assign({}, ECONOMY.RECYCLE, (e || {}).RECYCLE) });
+  const economy = (e) => Object.assign({}, ECONOMY, e || {}, { RECYCLE: Object.assign({}, ECONOMY.RECYCLE, (e || {}).RECYCLE), SHOP: Object.assign({}, ECONOMY.SHOP, (e || {}).SHOP) });
 
   // deck : { id: quantité } ; cards : { id: {name, kind, rarity, value, max_per_deck} } ; owned : { id: quantité } (ou null pour ne pas vérifier)
   function countDeck(deck, cards) {
@@ -64,6 +66,7 @@
     return out;
   }
 
+  const shopPrice = (rarity, e) => economy(e).SHOP[rarity] || 0;
   const recycleValue = (rarity, e) => economy(e).RECYCLE[rarity] || 0;
   // Nuggets gagnés pour une partie, avec le plafond du jour (jour = date UTC).
   function reward(score, profile, today, cap) {
@@ -72,6 +75,6 @@
     return { gain, score: Math.max(0, score | 0), capped: gain < score, earned_today: earned + gain };
   }
 
-  const api = { DECK_RULES, ECONOMY, RARITY_LABEL, KIND_LABEL, rules, economy, countDeck, validateDeck, mergeDecks, drawBooster, recycleValue, reward };
+  const api = { DECK_RULES, ECONOMY, RARITY_LABEL, KIND_LABEL, rules, economy, countDeck, validateDeck, mergeDecks, drawBooster, recycleValue, shopPrice, reward };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PPDecks = api;
 })(typeof window !== 'undefined' ? window : globalThis);

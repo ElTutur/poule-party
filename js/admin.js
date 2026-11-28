@@ -9,7 +9,7 @@
   const imgOf = (c) => c.image || `assets/cards/${c.id}.png`;
 
   function mount(root, { me, onBack, onRulesChanged }) {
-    const st = { tab: 'cards', msg: '', ok: true, cards: [], cols: [], links: [], players: [], rules: {}, deckR: {}, econ: {}, editCard: null, openCol: null };
+    const st = { tab: 'cards', msg: '', ok: true, cards: [], cols: [], links: [], players: [], rules: {}, deckR: {}, econ: {}, editCard: null, openCol: null, offers: [], reports: [], editOffer: null };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
 
     async function load() {
@@ -39,6 +39,7 @@
         <label><input type="checkbox" name="gold" style="width:auto" ${e.gold ? 'checked' : ''}> Carte en Or (suite d'or)</label>
         <label><input type="checkbox" name="spy" style="width:auto" ${e.spy ? 'checked' : ''}> Montre la main adverse à la pose</label>
         <label><input type="checkbox" name="epic" style="width:auto" ${e.epic ? 'checked' : ''}> Compte comme Poule en Or sur un Oeuf en Or</label>
+        <label><input type="checkbox" name="shop_enabled" style="width:auto" ${e.shop_enabled === false ? '' : 'checked'}> Peut apparaître dans la rotation de la boutique (décoche pour une carte d'événement)</label>
         <label>Image (PNG, format carte)</label><input name="file" type="file" accept="image/png,image/jpeg,image/webp"><p class="note">Image actuelle : ${esc(e.image || 'aucune')}</p>
         <div class="row2"><button class="big" type="submit">Enregistrer</button><button type="button" data-a="cancelcard">Annuler</button></div></form>` : '';
       return `<button data-a="newcard">+ Nouvelle carte</button>${form}
@@ -63,6 +64,32 @@
           <td><span class="tag rar-${esc(c.rarity)}">${esc(RARITY[c.rarity] || c.rarity)}</span></td><td><button data-rmcard="${esc(r.card_id)}" class="danger">Retirer</button></td></tr>`; }).join('')}</table>
         <div class="row2" style="margin-top:8px"><select id="addcard">${free.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button data-a="addcard" ${free.length ? '' : 'disabled'}>Ajouter à la collection</button><button class="big" data-a="savecol">Enregistrer</button></div></div>` : ''}`;
     }
+    const dt = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+    function shopTab() {
+      const e = st.editOffer;
+      const bundleTxt = e && e.bundle && e.bundle.cards ? Object.entries(e.bundle.cards).map(([k, n]) => `${k}:${n}`).join(', ') : '';
+      const form = e ? `<form class="panel" id="offerform"><h2>${e.id ? 'Modifier l\'offre' : 'Nouvelle offre'}</h2>
+        <label>Type</label><select name="kind"><option value="card" ${e.kind !== 'bundle' ? 'selected' : ''}>Une carte (promo, exclusivité, événement)</option><option value="bundle" ${e.kind === 'bundle' ? 'selected' : ''}>Un lot (cartes et/ou boosters)</option></select>
+        <label>Titre</label><input name="title" required maxlength="60" value="${esc(e.title)}">
+        <label>Description</label><input name="description" maxlength="200" value="${esc(e.description)}">
+        <label>Carte (type « une carte »)</label><select name="card_id"><option value="">—</option>${st.cards.map((c) => `<option value="${esc(c.id)}" ${e.card_id === c.id ? 'selected' : ''}>${esc(c.name)} (${esc(RARITY[c.rarity] || c.rarity)})</option>`).join('')}</select>
+        <label>Contenu du lot : identifiant:quantité, séparés par des virgules (ex. poule:2, oeuf:3)</label><input name="bundle_cards" value="${esc(bundleTxt)}">
+        <label>Boosters offerts dans le lot</label><input name="bundle_boosters" type="number" min="0" max="20" value="${esc((e.bundle && e.bundle.boosters) || 0)}">
+        <div class="row2"><div><label>Prix (nuggets)</label><input name="price" type="number" min="0" required value="${esc(e.price)}"></div><div><label>Ancien prix (promo, facultatif)</label><input name="original_price" type="number" min="0" value="${esc(e.original_price)}"></div><div><label>Limite par joueur (facultatif)</label><input name="limit_per_user" type="number" min="1" value="${esc(e.limit_per_user)}"></div></div>
+        <div class="row2"><div><label>Début</label><input name="starts_at" type="datetime-local" value="${dt(e.starts_at)}"></div><div><label>Fin (vide = sans fin)</label><input name="ends_at" type="datetime-local" value="${dt(e.ends_at)}"></div></div>
+        <label><input type="checkbox" name="active" style="width:auto" ${e.active === false ? '' : 'checked'}> Offre active</label>
+        <div class="row2"><button class="big" type="submit">Enregistrer</button><button type="button" data-a="canceloffer">Annuler</button></div></form>` : '';
+      const now = Date.now();
+      const status = (o) => !o.active ? '<span class="tag">désactivée</span>' : new Date(o.starts_at).getTime() > now ? '<span class="tag blue">à venir</span>' : o.ends_at && new Date(o.ends_at).getTime() <= now ? '<span class="tag red">terminée</span>' : '<span class="tag green">en cours</span>';
+      return `<p class="note">La boutique propose chaque jour 2 cartes classiques et 2 rares, et chaque semaine 1 carte spéciale (automatique, selon les prix des règles). Ici : promos, lots et cartes d'événement avec dates de début et de fin.</p><button data-a="newoffer">+ Nouvelle offre</button>${form}
+        <table><tr><th>Offre</th><th>Prix</th><th>Période</th><th>État</th><th></th></tr>${st.offers.map((o) => `<tr><td><b>${esc(o.title)}</b><br><span class="note">${o.kind === 'bundle' ? 'lot' : esc(o.card_id)}</span></td><td>${o.original_price ? `<s>${o.original_price}</s> ` : ''}${o.price}</td>
+        <td class="note">${new Date(o.starts_at).toLocaleString('fr-FR')}<br>${o.ends_at ? '→ ' + new Date(o.ends_at).toLocaleString('fr-FR') : 'sans fin'}</td><td>${status(o)}</td><td><button data-editoffer="${o.id}">Modifier</button> <button class="danger" data-deloffer="${o.id}">Supprimer</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">Aucune offre.</td></tr>'}</table>`;
+    }
+    function reportsTab() {
+      const R = { pseudo: 'Pseudo inapproprié', triche: 'Triche', harcelement: 'Harcèlement', autre: 'Autre' };
+      return `<table><tr><th>Date</th><th>Signalé</th><th>Raison</th><th>Par</th><th></th></tr>${st.reports.map((r) => `<tr><td>${new Date(r.created_at).toLocaleDateString('fr-FR')}</td><td><b>${esc(r.reported_name)}</b></td><td>${esc(R[r.reason] || r.reason)}<br><span class="note">${esc(r.details)}</span></td><td>${esc(r.reporter_name)}</td>
+        <td>${r.status === 'open' ? `<button data-resolve="${r.id}">Traité</button> <button class="danger" data-ban="${r.reported}" data-to="1">Suspendre le joueur</button>` : '<span class="tag green">traité</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="note">Aucun signalement.</td></tr>'}</table>`;
+    }
     function playersTab() {
       return `<table><tr><th>Pseudo</th><th>Rôle</th><th>État</th><th>Inscrit le</th><th></th></tr>${st.players.map((p) => { const self = p.id === me.id;
         return `<tr><td><b>${esc(p.username)}</b>${self ? ' (toi)' : ''}</td><td>${p.role === 'admin' ? '<span class="tag blue">admin</span>' : 'joueur'}</td><td>${p.suspended ? '<span class="tag red">suspendu</span>' : '<span class="tag green">actif</span>'}</td>
@@ -77,14 +104,18 @@
         <div class="row2">${Object.keys(RARITY).filter((k) => k !== 'classique').map((k) => f('CAP_' + k, 'Maximum ' + RARITY[k], dk.CAPS[k])).join('')}</div>
         <h2>Nuggets et boosters</h2><div class="row2">${f('BOOSTER_PRICE', 'Prix du booster (nuggets)', ec.BOOSTER_PRICE, 'min="1"')}${f('SPECIAL_PCT', 'Chance de carte spéciale (%)', Math.round(ec.SPECIAL_CHANCE * 100), 'min="0" max="100"')}${f('DAILY_CAP', 'Plafond de nuggets gagnés par jour', ec.DAILY_CAP, 'min="0"')}</div>
         <div class="row2">${Object.keys(RARITY).map((k) => f('REC_' + k, 'Recyclage ' + RARITY[k], ec.RECYCLE[k])).join('')}</div>
+        <h2>Boutique</h2><div class="row2">${Object.keys(RARITY).map((k) => f('SHOP_' + k, 'Prix carte ' + RARITY[k], ec.SHOP[k])).join('')}</div>
+        <div class="row2">${f('DAILY_CLASSIQUE', 'Cartes classiques du jour', ec.SHOP.DAILY_CLASSIQUE)}${f('DAILY_RARE', 'Cartes rares du jour', ec.SHOP.DAILY_RARE)}${f('DAILY_LIMIT', 'Achats max par carte du jour', ec.SHOP.DAILY_LIMIT, 'min="1"')}</div>
         <button class="big" type="submit" style="margin-top:8px">Enregistrer</button><p class="note">Les règles de partie s'appliquent aux nouvelles parties. Les règles de deck s'appliquent à l'enregistrement et au lancement d'une partie.</p></form>`;
     }
     function render() {
-      const T = { cards: 'Cartes', cols: 'Collections', players: 'Joueurs', rules: 'Règles' };
+      const T = { cards: 'Cartes', cols: 'Collections', shop: 'Boutique', reports: `Signalements${st.reports.filter((r) => r.status === 'open').length ? ' (' + st.reports.filter((r) => r.status === 'open').length + ')' : ''}`, players: 'Joueurs', rules: 'Règles' };
       root.innerHTML = `<div class="page wide"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Administration</h1>
         <div class="tabs">${Object.entries(T).map(([k, n]) => `<button data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${n}</button>`).join('')}</div>
-        <p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>${{ cards: cardsTab, cols: colsTab, players: playersTab, rules: rulesTab }[st.tab]()}</div>`;
+        <p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>${{ cards: cardsTab, cols: colsTab, shop: shopTab, reports: reportsTab, players: playersTab, rules: rulesTab }[st.tab]()}</div>`;
     }
+    async function loadShop() { const r = await S.callMatch({ op: 'admin_offers' }); if (r.ok) st.offers = r.offers; else say(r.error || 'Chargement impossible.', false); render(); }
+    async function loadReports() { const r = await S.callMatch({ op: 'admin_reports' }); if (r.ok) st.reports = r.reports; else say(r.error || 'Chargement impossible.', false); render(); }
     async function run(fn, okMsg) {
       const r = await fn(); if (r && r.error) say(typeof r.error === 'string' ? r.error : r.error.message, false); else { say(okMsg || 'Enregistré.'); onRulesChanged && onRulesChanged(); }
       await load();
@@ -93,7 +124,12 @@
     root.onclick = async (e) => {
       const t = e.target.closest('button'); if (!t) return;
       const d = t.dataset;
-      if (d.tab) { st.tab = d.tab; st.msg = ''; render(); }
+      if (d.tab) { st.tab = d.tab; st.msg = ''; render(); if (d.tab === 'shop') loadShop(); if (d.tab === 'reports') loadReports(); }
+      else if (d.a === 'newoffer') { st.editOffer = { kind: 'card', title: '', description: '', price: 50, active: true }; render(); }
+      else if (d.a === 'canceloffer') { st.editOffer = null; render(); }
+      else if (d.editoffer) { st.editOffer = { ...st.offers.find((o) => String(o.id) === d.editoffer) }; render(); }
+      else if (d.deloffer) { if (!confirm('Supprimer cette offre ?')) return; const r = await S.callMatch({ op: 'admin_offers', action: 'delete', id: +d.deloffer }); say(r.ok ? 'Offre supprimée.' : r.error, !!r.ok); await loadShop(); }
+      else if (d.resolve) { const r = await S.callMatch({ op: 'admin_reports', action: 'resolve', id: +d.resolve }); say(r.ok ? 'Signalement traité.' : r.error, !!r.ok); await loadReports(); }
       else if (d.a === 'back') onBack();
       else if (d.a === 'newcard') { st.editCard = { isNew: true, name: '', kind: 'egg', text: '', gold: false, spy: false, epic: false, rarity: 'classique' }; render(); }
       else if (d.a === 'cancelcard') { st.editCard = null; render(); }
@@ -116,9 +152,19 @@
     };
     root.onsubmit = async (e) => {
       e.preventDefault(); const f = e.target; const fd = new FormData(f);
+      if (f.id === 'offerform') {
+        const n = (k) => (fd.get(k) === '' || fd.get(k) == null ? null : +fd.get(k));
+        const bundle = { cards: {}, boosters: n('bundle_boosters') || 0 };
+        for (const part of String(fd.get('bundle_cards') || '').split(',').map((x) => x.trim()).filter(Boolean)) { const [id, q] = part.split(':').map((x) => x.trim()); bundle.cards[id] = q === undefined ? 1 : +q; }
+        const iso = (k) => (fd.get(k) ? new Date(fd.get(k)).toISOString() : null);
+        const offer = { id: st.editOffer.id, kind: fd.get('kind'), title: fd.get('title'), description: fd.get('description'), card_id: fd.get('card_id') || null, bundle, price: n('price'), original_price: n('original_price'), limit_per_user: n('limit_per_user'), starts_at: iso('starts_at'), ends_at: iso('ends_at'), active: fd.has('active') };
+        const r = await S.callMatch({ op: 'admin_offers', action: 'save', offer });
+        if (r.ok) { st.editOffer = null; say('Offre enregistrée.'); } else say(r.error || 'Enregistrement impossible.', false);
+        return loadShop();
+      }
       if (f.id === 'cardform') {
         const c = st.editCard; const num = (k) => (fd.get(k) === '' || fd.get(k) == null ? null : +fd.get(k));
-        const row = { name: fd.get('name').trim(), kind: fd.get('kind'), text: fd.get('text'), value: num('value'), on_play: num('on_play'), gold: fd.has('gold'), spy: fd.has('spy'), epic: fd.has('epic'), rarity: fd.get('rarity'), max_per_deck: num('max_per_deck') };
+        const row = { name: fd.get('name').trim(), kind: fd.get('kind'), text: fd.get('text'), value: num('value'), on_play: num('on_play'), gold: fd.has('gold'), spy: fd.has('spy'), epic: fd.has('epic'), rarity: fd.get('rarity'), max_per_deck: num('max_per_deck'), shop_enabled: fd.has('shop_enabled') };
         row.id = c.isNew ? slug(row.name) : c.id; if (!row.id) return say('Nom invalide.', false) || render();
         if (c.isNew && st.cards.some((x) => x.id === row.id)) return say('Une carte porte déjà cet identifiant.', false) || render();
         const file = fd.get('file');
@@ -136,8 +182,8 @@
         const rules = { WIN: g('WIN', 1), HAND: g('HAND', 1), SLOTS: g('SLOTS', 1), GOLD_MULT: g('GOLD_MULT', 1) };
         const deck = { SIZE: g('SIZE', 1), MIN: { egg: g('MIN_egg'), chick: g('MIN_chick'), hen: g('MIN_hen'), factory: g('MIN_factory') }, MIN_GRAY_FACTORY: g('MIN_GRAY_FACTORY'), CAPS: {} };
         Object.keys(RARITY).filter((k) => k !== 'classique').forEach((k) => { deck.CAPS[k] = g('CAP_' + k); });
-        const econ = { BOOSTER_PRICE: g('BOOSTER_PRICE', 1), SPECIAL_CHANCE: Math.min(100, g('SPECIAL_PCT')) / 100, DAILY_CAP: g('DAILY_CAP'), RECYCLE: {} };
-        Object.keys(RARITY).forEach((k) => { econ.RECYCLE[k] = g('REC_' + k); });
+        const econ = { BOOSTER_PRICE: g('BOOSTER_PRICE', 1), SPECIAL_CHANCE: Math.min(100, g('SPECIAL_PCT')) / 100, DAILY_CAP: g('DAILY_CAP'), RECYCLE: {}, SHOP: { DAILY_CLASSIQUE: g('DAILY_CLASSIQUE'), DAILY_RARE: g('DAILY_RARE'), DAILY_LIMIT: g('DAILY_LIMIT', 1) } };
+        Object.keys(RARITY).forEach((k) => { econ.RECYCLE[k] = g('REC_' + k); econ.SHOP[k] = g('SHOP_' + k); });
         await run(() => S.client.from('settings').upsert([{ key: 'rules', value: rules }, { key: 'deck', value: deck }, { key: 'economy', value: econ }]), 'Réglages enregistrés.');
       }
     };
