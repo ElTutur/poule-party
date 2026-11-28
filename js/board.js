@@ -1,0 +1,188 @@
+// Plateau de jeu, tactile et souris : toucher/clic OU glisser-déposer. Fonctionne pour une partie locale ou en ligne :
+// il ne parle qu'à une "session" (voir session-local.js et online.js) et affiche ce que session.view() renvoie.
+(function () {
+  const G = window.PPGame;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const imgOf = (id) => { const d = G.def({ id }); return (d && d.image) || `assets/cards/${id}.png`; };
+  const nameOf = (id) => (G.def({ id }) || {}).name || id;
+
+  function mount(root, session, opts) {
+    opts = opts || {};
+    const ui = { selected: null, discardMode: false, log: false, rules: false, info: null };
+    let busy = false, toastTimer = null, drag = null;
+
+    const view = () => session.view();
+    const canAct = (v) => !v.passing && v.winner === null && v.turn === v.me && !busy;
+
+    function slotHtml(v, pi, i, mine, targets) {
+      const sl = v.players[pi].slots[i];
+      const layers = [sl.egg, sl.chick, sl.hen].filter(Boolean);
+      const gold = G.isChainGold(sl) || G.isHenGold(sl);
+      const isTarget = mine && targets.slots.includes(i);
+      const stack = layers.map((c, k) => `<div class="layer" data-id="${c.id}" style="left:calc(var(--cw)*${(k * 0.17).toFixed(2)});top:calc(var(--cw)*${(k * 0.14).toFixed(2)});z-index:${k}"><img src="${imgOf(c.id)}" alt="" draggable="false"></div>`).join('');
+      const canCol = mine && canAct(v) && G.canCollect(v, pi, i);
+      return `<div class="slotbox"><div class="slot ${isTarget ? 'target' : ''} ${gold ? 'gold' : ''}" data-slot="${i}" data-owner="${pi}">${stack}
+        ${canCol ? `<button class="collect" data-collect="${i}">Cuire +${G.collectValue(v, pi, i)}</button>` : ''}</div>
+        <div class="chain">${esc(layers.map((c) => nameOf(c.id)).join(' › ')) || '&nbsp;'}</div></div>`;
+    }
+    function factoryHtml(v, pi, mine, targets) {
+      const f = v.players[pi].factory;
+      const isTarget = mine && ui.selectedKind === 'factory' && targets.direct;
+      return `<div class="slotbox"><div class="slot factory ${isTarget ? 'target' : ''}" data-factory="1" data-owner="${pi}">
+        ${f ? `<div class="layer" data-id="${f.id}" style="left:calc(var(--cw)*.1);top:calc(var(--cw)*.1)"><img src="${imgOf(f.id)}" alt="" draggable="false"></div>` : '<span class="hint">usine</span>'}</div>
+        <div class="chain">${f ? esc(nameOf(f.id)) : '&nbsp;'}</div></div>`;
+    }
+    function boardHtml(v, pi, mine, label) {
+      const targets = mine && ui.selected ? G.targets(v, pi, ui.selected) : { slots: [], direct: false };
+      const slots = v.players[pi].slots.map((_, i) => slotHtml(v, pi, i, mine, targets)).join('');
+      return `<section class="board ${mine ? 'mine' : 'theirs'}"><span class="who">${label}</span>${factoryHtml(v, pi, mine, targets)}${slots}</section>`;
+    }
+
+    function render() {
+      const v = view(); if (v.rules) G.setRules(v.rules);
+      const me = v.me, op = 1 - me; const names = session.names ? session.names() : ['Joueur 1', 'Joueur 2'];
+      const mineTurn = canAct(v);
+      const hand = v.players[me].hand;
+      const sel = ui.selected ? hand.find((c) => c.uid === ui.selected) : null;
+      if (ui.selected && !sel) ui.selected = null;
+      ui.selectedKind = sel ? G.def(sel).kind : null;
+      const direct = sel && ['factory', 'instant', 'ble'].includes(ui.selectedKind);
+      const handHtml = v.passing
+        ? Array.from({ length: hand.length || v.players[me].handCount }, () => '<div class="card back"><img src="assets/cards/dos.png" alt="" draggable="false"></div>').join('')
+        : hand.map((c) => `<div class="card ${c.uid === ui.selected ? 'selected' : ''}" data-uid="${c.uid}" data-id="${c.id}"><img src="${imgOf(c.id)}" alt="${esc(nameOf(c.id))}" draggable="false"></div>`).join('');
+      let status;
+      if (v.winner !== null) status = `${esc(names[v.winner])} a gagné !`;
+      else if (v.passing) status = '';
+      else if (v.turn !== me) status = `Tour de ${esc(names[v.turn])}…`;
+      else if (ui.discardMode) status = 'Touche la carte à défausser';
+      else if (sel && direct) status = `Appuie sur « Jouer » (ou glisse ${esc(nameOf(sel.id))} sur ton plateau)`;
+      else if (sel) status = `Glisse ${esc(nameOf(sel.id))} sur un emplacement vert, ou touche-le`;
+      else if (v.actionUsed) status = v.extraHen > 0 ? 'Blé : pose une Poule en plus, ou termine ton tour' : 'Action faite. Blé ? Sinon termine ton tour';
+      else status = 'À toi : joue une carte, cuis une Poule ou défausse';
+      const infoId = ui.info || (sel && sel.id);
+      const info = infoId ? `<b>${esc(nameOf(infoId))}</b> · ${esc((G.def({ id: infoId }) || {}).text || '')}` : '';
+      const pill = (pi) => `<span class="pill ${v.turn === pi ? 'active' : ''}">${esc(names[pi])} <b>${v.players[pi].nuggets}</b>/${v.rules ? v.rules.CONFIG.WIN : 20} 🍗</span>`;
+      const canPlayDirect = mineTurn && direct && G.targets(v, me, ui.selected).direct;
+      root.innerHTML = `<div class="game ${ui.discardMode ? 'discard-mode' : ''}">
+        <header class="bar">${opts.onBack ? '<button data-act="back" class="ghost">‹ Menu</button>' : ''}<div class="score">${pill(0)}${pill(1)}</div>
+          <div class="bar-btns"><button data-act="log" class="ghost">Journal</button><button data-act="rules" class="ghost">?</button></div></header>
+        ${boardHtml(v, op, false, `${esc(names[op])} · main ${v.players[op].handCount}`)}
+        <div class="middle"><div class="status">${status}</div><div class="info">${info}</div>
+          <div class="actions"><span class="pile">Pioche ${v.deckCount}</span><span class="pile pile-discard">Défausse ${v.discardCount}</span>
+            <button data-act="play" ${canPlayDirect ? '' : 'disabled'}>Jouer</button>
+            <button data-act="discard" class="${ui.discardMode ? 'on' : ''}" ${mineTurn && !v.actionUsed ? '' : 'disabled'}>${ui.discardMode ? 'Annuler' : 'Défausser'}</button>
+            <button data-act="end" ${mineTurn && (v.actionUsed || hand.length === 0) ? '' : 'disabled'}>Fin du tour</button></div></div>
+        ${boardHtml(v, me, mineTurn, `${esc(names[me])}${v.passing ? '' : ' (toi)'}`)}
+        <div class="hand">${handHtml}</div>
+        <div id="overlay" class="overlay" ${overlayHtml(v, names) ? '' : 'hidden'}>${overlayHtml(v, names)}</div>
+      </div>`;
+    }
+
+    function overlayHtml(v, names) {
+      const W = v.rules ? v.rules.CONFIG : { WIN: 20, HAND: 5, GOLD_MULT: 3 };
+      if (v.winner !== null) return `<div class="modal"><h2>🏆 ${esc(names[v.winner])} gagne !</h2><p>${v.players[v.winner].nuggets} nuggets en ${v.turnCount} tours.</p>${session.restart ? '<button class="big" data-act="restart">Rejouer</button>' : ''}<button class="big" data-act="back">Menu</button></div>`;
+      if (v.reveal) return `<div class="modal"><h2>🕵️ Main de ${esc(names[1 - v.me])}</h2>${session.local ? `<p>${esc(names[v.me])} seul regarde l'écran !</p>` : ''}<div class="row">${v.reveal.cards.map((id) => `<img src="${imgOf(id)}" alt="${esc(nameOf(id))}">`).join('') || '<em>Main vide</em>'}</div><button class="big" data-act="ack">J'ai vu</button></div>`;
+      if (v.passing) return `<div class="modal"><h2>${esc(names[v.me])}, à toi !</h2><p>${esc(v.passMsg || '')}</p><p>Passe l'écran, puis touche le bouton.</p><button class="big" data-act="go">Je suis ${esc(names[v.me])}</button></div>`;
+      if (ui.log) return `<div class="modal"><h2>Journal</h2><div class="logtext">${v.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div><button class="big" data-act="closeoverlay">Fermer</button></div>`;
+      if (ui.rules) return `<div class="modal"><h2>Règles</h2><ul>
+        <li>Premier à <b>${W.WIN} nuggets</b>.</li>
+        <li>Chaque tour : <b>une action</b> (jouer une carte, cuire une Poule, ou défausser une carte pour en piocher une). Main complétée à ${W.HAND} en fin de tour.</li>
+        <li>Un emplacement monte : Oeuf › Poussin › Poule. Il faut une <b>usine</b> pour cuire une Poule.</li>
+        <li><b>Suite d'or</b> : Oeuf, Poussin et Poule en Or ensemble, la Poule rapporte ×${W.GOLD_MULT}. Poussin classique sur Oeuf en Or : suite brisée.</li>
+        <li><b>Pouss'infiltré</b> : se pose sur un Oeuf, compte comme une Poule. <b>Poul'épique</b> : Poule en Or si l'Oeuf dessous est en Or.</li>
+        <li><b>Blé</b> : une pose de Poule en plus ce tour.</li></ul><button class="big" data-act="closeoverlay">Fermer</button></div>`;
+      return '';
+    }
+
+    function toast(msg) {
+      let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }
+      t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+    }
+    async function act(fn) {
+      if (busy) return; busy = true; render();
+      try { const r = await fn(); if (r && r.ok === false) toast(r.error || 'Action impossible'); else { ui.selected = null; ui.discardMode = false; ui.info = null; } }
+      catch (e) { toast(e.message || 'Erreur'); }
+      busy = false; render();
+    }
+
+    // ---------- clics et boutons ----------
+    root.addEventListener('click', (e) => {
+      const v = view();
+      const btn = e.target.closest('[data-act]');
+      if (btn) {
+        const a = btn.dataset.act;
+        if (a === 'back') opts.onBack && opts.onBack();
+        else if (a === 'restart') session.restart && (session.restart(), ui.selected = null, render());
+        else if (a === 'go') { session.go(); render(); }
+        else if (a === 'ack') act(() => session.ack());
+        else if (a === 'log') { ui.log = true; render(); }
+        else if (a === 'rules') { ui.rules = true; render(); }
+        else if (a === 'closeoverlay') { ui.log = ui.rules = false; render(); }
+        else if (a === 'discard') { ui.discardMode = !ui.discardMode; ui.selected = null; render(); }
+        else if (a === 'end') act(() => session.end());
+        else if (a === 'play' && ui.selected) act(() => session.play(ui.selected, 0));
+        return;
+      }
+      if (!canAct(v)) return;
+      const col = e.target.closest('[data-collect]');
+      if (col) { act(() => session.collect(+col.dataset.collect)); return; }
+      const handCard = e.target.closest('.hand .card:not(.back)');
+      if (handCard && ui.discardMode) { act(() => session.discard(+handCard.dataset.uid)); return; }
+      const slot = e.target.closest('.slot[data-slot]');
+      if (slot && +slot.dataset.owner === v.me && ui.selected) { act(() => session.play(ui.selected, +slot.dataset.slot)); return; }
+      const fac = e.target.closest('.slot.factory');
+      if (fac && +fac.dataset.owner === v.me && ui.selected) { act(() => session.play(ui.selected, 0)); return; }
+      const layer = e.target.closest('.layer');
+      if (layer && !ui.selected) { ui.info = layer.dataset.id; render(); }
+    });
+    root.addEventListener('mouseover', (e) => {
+      const el = e.target.closest('[data-id]'); const box = $('.info', root);
+      if (el && box && !drag) { const d = G.def({ id: el.dataset.id }); if (d) box.innerHTML = `<b>${esc(d.name)}</b> · ${esc(d.text)}`; }
+    });
+
+    // ---------- glisser-déposer (souris et doigt) ----------
+    root.addEventListener('pointerdown', (e) => {
+      const v = view(); const card = e.target.closest('.hand .card:not(.back)');
+      if (!card || !canAct(v) || ui.discardMode || e.button > 0) return;
+      const uid = +card.dataset.uid, sx = e.clientX, sy = e.clientY; let started = false, ghost = null;
+      const targets = G.targets(v, v.me, uid); const kind = G.def({ id: card.dataset.id }).kind;
+      const dropSlots = [...root.querySelectorAll('.board.mine .slot[data-slot]')];
+      const move = (ev) => {
+        if (!started && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) {
+          started = true; drag = true; ui.selected = uid;
+          ghost = document.createElement('div'); ghost.className = 'ghost-card'; ghost.innerHTML = card.innerHTML; document.body.appendChild(ghost);
+          card.classList.add('dragging');
+          dropSlots.forEach((s) => { if (targets.slots.includes(+s.dataset.slot)) s.classList.add('target'); });
+          if (kind === 'factory' && targets.direct) $('.board.mine .slot.factory', root).classList.add('target');
+          if (['instant', 'ble'].includes(kind) && targets.direct) $('.board.mine', root).classList.add('drop-ok');
+          $('.pile-discard', root).classList.add('drop-ok');
+        }
+        if (started) {
+          ghost.style.left = ev.clientX + 'px'; ghost.style.top = ev.clientY + 'px';
+          root.querySelectorAll('.hover').forEach((x) => x.classList.remove('hover'));
+          const under = document.elementFromPoint(ev.clientX, ev.clientY); const z = under && under.closest('.slot, .pile-discard, .board.mine');
+          if (z) z.classList.add('hover');
+        }
+      };
+      const up = (ev) => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointercancel', up);
+        if (!started) { ui.selected = ui.selected === uid ? null : uid; ui.info = null; render(); return; }
+        ghost.remove(); drag = null;
+        const under = document.elementFromPoint(ev.clientX, ev.clientY); const z = under || document.body;
+        const slot = z.closest('.slot[data-slot]'); const fac = z.closest('.slot.factory'); const disc = z.closest('.pile-discard'); const mineBoard = z.closest('.board.mine');
+        if (disc) act(() => session.discard(uid));
+        else if (slot && +slot.dataset.owner === v.me) act(() => session.play(uid, +slot.dataset.slot));
+        else if (fac && +fac.dataset.owner === v.me) act(() => session.play(uid, 0));
+        else if (mineBoard && ['instant', 'ble', 'factory'].includes(kind)) act(() => session.play(uid, 0));
+        else { ui.selected = uid; render(); }
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up, { once: true }); window.addEventListener('pointercancel', up, { once: true });
+    });
+
+    session.onChange = render;
+    render();
+    return { render, destroy() { root.innerHTML = ''; session.onChange = null; } };
+  }
+  window.PPBoard = { mount, imgOf };
+})();
