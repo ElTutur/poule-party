@@ -35,6 +35,22 @@
     return { CONFIG: Object.assign({ WIN: 20, HAND: 5, SLOTS: 4, GOLD_MULT: 3 }, settings || {}), DEFS, DECK };
   }
 
+
+  // Tout ce qu'il faut pour l'écran Collection : cartes, cartes possédées, deck, collections de boosters, réglages, solde de nuggets.
+  async function loadCollection(uid) {
+    const [cards, owned, deck, cols, links, st, prof] = await Promise.all([
+      client.from('cards').select('*'), client.from('player_cards').select('card_id, qty').eq('user_id', uid),
+      client.from('player_decks').select('cards').eq('user_id', uid).maybeSingle(), client.from('collections').select('*').order('created_at'),
+      client.from('collection_cards').select('*'), client.from('settings').select('*').in('key', ['deck', 'economy']), client.from('profiles').select('*').eq('id', uid).maybeSingle(),
+    ]);
+    const bad = [cards, owned, deck, cols, links, st, prof].find((x) => x.error);
+    if (bad) throw new Error(bad.error.message);
+    const set = {}; (st.data || []).forEach((r) => { set[r.key] = r.value; });
+    const D = window.PPDecks;
+    return { cards: cards.data || [], owned: Object.fromEntries((owned.data || []).map((r) => [r.card_id, r.qty])), deck: deck.data ? deck.data.cards : {},
+      collections: cols.data || [], links: links.data || [], deckRules: D.rules(set.deck), economy: D.economy(set.economy), profile: prof.data };
+  }
+
   async function callMatch(body) {
     const { data, error } = await client.functions.invoke('match', { body });
     if (error) {
@@ -45,5 +61,5 @@
     return data;
   }
 
-  window.PPSupa = { enabled, client, profile, loadRules, buildRules, callMatch };
+  window.PPSupa = { enabled, client, profile, loadRules, buildRules, loadCollection, callMatch };
 })();

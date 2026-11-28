@@ -1,0 +1,77 @@
+// Règles de collection, de deck et de booster de Poule Party : sans écran, utilisées par l'appli ET par le serveur.
+(function (root) {
+  const DECK_RULES = { SIZE: 45, MIN: { egg: 10, chick: 10, hen: 8, factory: 2 }, MIN_GRAY_FACTORY: 1, CAPS: { rare: 6, or: 6, speciale: 2, nugget: 4 } };
+  const ECONOMY = { BOOSTER_PRICE: 50, SPECIAL_CHANCE: 0.25, DAILY_CAP: 100, RECYCLE: { classique: 5, rare: 15, or: 20, speciale: 30, nugget: 5 } };
+  const RARITY_LABEL = { classique: 'Classique', rare: 'Rare', or: 'Or', speciale: 'Spéciale', nugget: 'Nuggets' };
+  const KIND_LABEL = { egg: 'oeufs', chick: 'poussins', hen: 'poules', factory: 'usines' };
+
+  const rules = (r) => Object.assign({}, DECK_RULES, r || {}, { MIN: Object.assign({}, DECK_RULES.MIN, (r || {}).MIN), CAPS: Object.assign({}, DECK_RULES.CAPS, (r || {}).CAPS) });
+  const economy = (e) => Object.assign({}, ECONOMY, e || {}, { RECYCLE: Object.assign({}, ECONOMY.RECYCLE, (e || {}).RECYCLE) });
+
+  // deck : { id: quantité } ; cards : { id: {name, kind, rarity, value, max_per_deck} } ; owned : { id: quantité } (ou null pour ne pas vérifier)
+  function countDeck(deck, cards) {
+    const kinds = { egg: 0, chick: 0, hen: 0, factory: 0 }, rar = {}; let total = 0, gray = 0;
+    for (const id in deck) {
+      const n = deck[id] | 0; const c = cards[id]; if (!n || !c) continue;
+      total += n;
+      if (kinds[c.kind] !== undefined) kinds[c.kind] += n;
+      if (c.kind === 'factory' && c.rarity === 'classique') gray += n;
+      rar[c.rarity] = (rar[c.rarity] || 0) + n;
+    }
+    return { total, kinds, rar, gray };
+  }
+  function validateDeck(deck, cards, owned, r) {
+    r = rules(r); const errors = []; const k = countDeck(deck, cards);
+    for (const id in deck) {
+      const n = deck[id];
+      if (!Number.isInteger(n) || n < 0) { errors.push('Quantité invalide.'); continue; }
+      const c = cards[id];
+      if (!c) { if (n > 0) errors.push(`Carte inconnue : ${id}`); continue; }
+      if (owned && n > (owned[id] || 0)) errors.push(`Tu n'as que ${owned[id] || 0} exemplaire(s) de ${c.name}.`);
+      if (c.max_per_deck != null && n > c.max_per_deck) errors.push(`${c.name} : ${c.max_per_deck} maximum par deck.`);
+    }
+    if (k.total !== r.SIZE) errors.push(`Le deck doit contenir ${r.SIZE} cartes (il en a ${k.total}).`);
+    for (const kind in r.MIN) if (k.kinds[kind] < r.MIN[kind]) errors.push(`Il faut au moins ${r.MIN[kind]} ${KIND_LABEL[kind] || kind} (il y en a ${k.kinds[kind]}).`);
+    if (k.gray < r.MIN_GRAY_FACTORY) errors.push(`Il faut au moins ${r.MIN_GRAY_FACTORY} usine grise.`);
+    for (const rar in r.CAPS) if ((k.rar[rar] || 0) > r.CAPS[rar]) errors.push(`Cartes ${RARITY_LABEL[rar] || rar} : ${r.CAPS[rar]} maximum (il y en a ${k.rar[rar]}).`);
+    return { ok: errors.length === 0, errors, total: k.total, kinds: k.kinds, rar: k.rar, gray: k.gray };
+  }
+
+  // Pioche commune : on additionne les deux decks, sans les cartes suspendues ou inconnues.
+  function mergeDecks(decks, cards) {
+    const out = {};
+    decks.forEach((d) => { for (const id in d) { const c = cards[id]; if (c && !c.suspended && d[id] > 0) out[id] = (out[id] || 0) + (d[id] | 0); } });
+    return out;
+  }
+
+  function pick(list, rng) {
+    const total = list.reduce((s, e) => s + e.weight, 0); if (!(total > 0)) return null;
+    let x = rng() * total; for (const e of list) { x -= e.weight; if (x < 0) return e.card_id; }
+    return list[list.length - 1].card_id;
+  }
+  // Booster : `size` cartes tirées selon leur poids ; la dernière a SPECIAL_CHANCE d'être une carte spéciale.
+  // pool : [{card_id, weight, rarity}]
+  function drawBooster(pool, size, chance, rng) {
+    rng = rng || Math.random;
+    const live = pool.filter((e) => e.weight > 0);
+    const special = live.filter((e) => e.rarity === 'speciale'), normal = live.filter((e) => e.rarity !== 'speciale');
+    const out = [];
+    for (let i = 0; i < size; i++) {
+      const last = i === size - 1;
+      const from = last && special.length && rng() < chance ? special : (normal.length ? normal : live);
+      const id = pick(from, rng); if (id) out.push(id);
+    }
+    return out;
+  }
+
+  const recycleValue = (rarity, e) => economy(e).RECYCLE[rarity] || 0;
+  // Nuggets gagnés pour une partie, avec le plafond du jour (jour = date UTC).
+  function reward(score, profile, today, cap) {
+    const earned = profile && profile.earned_day === today ? (profile.earned_today | 0) : 0;
+    const room = Math.max(0, cap - earned); const gain = Math.min(Math.max(0, score | 0), room);
+    return { gain, score: Math.max(0, score | 0), capped: gain < score, earned_today: earned + gain };
+  }
+
+  const api = { DECK_RULES, ECONOMY, RARITY_LABEL, KIND_LABEL, rules, economy, countDeck, validateDeck, mergeDecks, drawBooster, recycleValue, reward };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PPDecks = api;
+})(typeof window !== 'undefined' ? window : globalThis);

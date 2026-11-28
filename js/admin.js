@@ -3,23 +3,25 @@
   const S = window.PPSupa;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const KINDS = { egg: 'Oeuf', chick: 'Poussin', hen: 'Poule', infiltre: "Pouss'infiltré (sur un Oeuf)", factory: 'Usine', instant: 'Jouée directement (nuggets)', ble: 'Blé (pose en plus)' };
-  const RARITY = ['commune', 'rare', 'epique', 'legendaire'];
+  const RARITY = { classique: 'Classique', rare: 'Rare', or: 'Or', speciale: 'Spéciale', nugget: 'Nuggets' };
+  const D = window.PPDecks;
   const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   const imgOf = (c) => c.image || `assets/cards/${c.id}.png`;
 
   function mount(root, { me, onBack, onRulesChanged }) {
-    const st = { tab: 'cards', msg: '', ok: true, cards: [], cols: [], links: [], players: [], rules: {}, editCard: null, openCol: null };
+    const st = { tab: 'cards', msg: '', ok: true, cards: [], cols: [], links: [], players: [], rules: {}, deckR: {}, econ: {}, editCard: null, openCol: null };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
 
     async function load() {
       const [c, co, l, p, r] = await Promise.all([
         S.client.from('cards').select('*').order('created_at'), S.client.from('collections').select('*').order('created_at'),
-        S.client.from('collection_cards').select('*'), S.client.from('profiles').select('*').order('created_at', { ascending: false }), S.client.from('settings').select('*').eq('key', 'rules').maybeSingle(),
+        S.client.from('collection_cards').select('*'), S.client.from('profiles').select('*').order('created_at', { ascending: false }), S.client.from('settings').select('*').in('key', ['rules', 'deck', 'economy']),
       ]);
       const bad = [c, co, l, p].find((x) => x.error);
       if (bad) { say('Erreur de chargement : ' + bad.error.message, false); }
       st.cards = c.data || []; st.cols = co.data || []; st.links = l.data || []; st.players = p.data || [];
-      st.rules = Object.assign({ WIN: 20, HAND: 5, SLOTS: 4, GOLD_MULT: 3 }, (r.data && r.data.value) || {});
+      const set = {}; (r.data || []).forEach((x) => { set[x.key] = x.value; });
+      st.rules = Object.assign({ WIN: 20, HAND: 5, SLOTS: 4, GOLD_MULT: 3 }, set.rules || {}); st.deckR = D.rules(set.deck); st.econ = D.economy(set.economy);
       render();
     }
 
@@ -32,6 +34,8 @@
         <label>Texte de l'effet</label><textarea name="text" rows="3">${esc(e.text)}</textarea>
         <div class="row2"><div><label>Valeur (usine : nuggets par cuisson ; directe : nuggets gagnés)</label><input name="value" type="number" min="0" value="${esc(e.value)}"></div>
         <div><label>Nuggets à la pose</label><input name="on_play" type="number" min="0" value="${esc(e.on_play)}"></div></div>
+        <div class="row2"><div><label>Rareté</label><select name="rarity">${Object.entries(RARITY).map(([k, n]) => `<option value="${k}" ${(e.rarity || 'classique') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div><label>Maximum par deck (vide = pas de limite)</label><input name="max_per_deck" type="number" min="0" value="${esc(e.max_per_deck)}"></div></div>
         <label><input type="checkbox" name="gold" style="width:auto" ${e.gold ? 'checked' : ''}> Carte en Or (suite d'or)</label>
         <label><input type="checkbox" name="spy" style="width:auto" ${e.spy ? 'checked' : ''}> Montre la main adverse à la pose</label>
         <label><input type="checkbox" name="epic" style="width:auto" ${e.epic ? 'checked' : ''}> Compte comme Poule en Or sur un Oeuf en Or</label>
@@ -39,7 +43,7 @@
         <div class="row2"><button class="big" type="submit">Enregistrer</button><button type="button" data-a="cancelcard">Annuler</button></div></form>` : '';
       return `<button data-a="newcard">+ Nouvelle carte</button>${form}
         <table><tr><th></th><th>Carte</th><th>Type</th><th>État</th><th></th></tr>${st.cards.map((c) => `<tr><td><img src="${esc(imgOf(c))}" alt=""></td>
-        <td><b>${esc(c.name)}</b><br><span class="note">${esc(c.id)}${c.gold ? ' · or' : ''}</span></td><td>${esc(KINDS[c.kind] || c.kind)}</td>
+        <td><b>${esc(c.name)}</b><br><span class="note">${esc(c.id)}${c.gold ? ' · or' : ''}</span></td><td>${esc(KINDS[c.kind] || c.kind)}<br><span class="tag rar-${esc(c.rarity)}">${esc(RARITY[c.rarity] || c.rarity)}</span></td>
         <td>${c.suspended ? '<span class="tag red">suspendue</span>' : '<span class="tag green">active</span>'}</td>
         <td><button data-editcard="${esc(c.id)}">Modifier</button> <button data-susp="${esc(c.id)}" class="${c.suspended ? '' : 'danger'}">${c.suspended ? 'Réactiver' : 'Suspendre'}</button></td></tr>`).join('')}</table>
         <p class="note">Une carte suspendue est retirée des nouvelles parties (équilibrage). Les parties déjà commencées ne changent pas.</p>`;
@@ -51,12 +55,12 @@
       return `<form class="panel" id="colform"><h2>Nouvelle collection de boosters</h2><div class="row2"><input name="name" placeholder="Nom (ex. Extension Ferme)" required><input name="cards_per_pack" type="number" min="1" max="20" value="5" title="Cartes par booster"></div>
         <input name="description" placeholder="Description" style="margin-top:6px"><button type="submit" style="margin-top:6px">Créer la collection</button></form>
         <table><tr><th>Collection</th><th>Cartes</th><th>Booster</th><th></th></tr>${st.cols.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.is_base ? ' <span class="tag blue">jeu de base</span>' : ''}<br><span class="note">${esc(c.description)}</span></td>
-        <td>${st.links.filter((l) => l.collection_id === c.id).length}</td><td>${c.is_base ? '—' : (c.released ? '<span class="tag green">publié</span>' : '<span class="tag">brouillon</span>') + ` ${c.cards_per_pack}/pack`}</td>
-        <td><button data-opencol="${esc(c.id)}">Gérer</button> ${c.is_base ? '' : `<button data-release="${esc(c.id)}">${c.released ? 'Dépublier' : 'Publier'}</button>`}</td></tr>`).join('')}</table>
-        ${open ? `<div class="panel"><h2>${esc(open.name)}</h2><p class="note">${open.is_base ? 'Exemplaires = composition du paquet du jeu de base.' : 'Exemplaires = poids de tirage dans un booster.'}</p>
+        <td>${st.links.filter((l) => l.collection_id === c.id).length}</td><td>${c.is_base ? '—' : (c.released ? '<span class="tag green">publié</span>' : '<span class="tag">brouillon</span>') + (c.purchasable ? ' <span class="tag blue">en vente</span>' : ' <span class="tag">non vendu</span>') + ` ${c.cards_per_pack}/pack`}</td>
+        <td><button data-opencol="${esc(c.id)}">Gérer</button> ${c.is_base ? '' : `<button data-release="${esc(c.id)}">${c.released ? 'Dépublier' : 'Publier'}</button> <button data-sell="${esc(c.id)}">${c.purchasable ? 'Retirer de la vente' : 'Mettre en vente'}</button>`}</td></tr>`).join('')}</table>
+        ${open ? `<div class="panel"><h2>${esc(open.name)}</h2><p class="note">${open.is_base ? 'Exemplaires = composition du paquet du jeu de base.' : 'Exemplaires = poids de tirage dans un booster (plus il est grand, plus la carte sort souvent). Les cartes de rareté « Spéciale » ne sortent qu\'en dernière position.'}</p>
         <table><tr><th></th><th>Carte</th><th>Exemplaires</th><th>Rareté</th><th></th></tr>${rows.map((r) => { const c = st.cards.find((x) => x.id === r.card_id) || { id: r.card_id, name: r.card_id };
           return `<tr><td><img src="${esc(imgOf(c))}" alt=""></td><td>${esc(c.name)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}</td><td><input type="number" min="0" value="${r.copies}" data-copies="${esc(r.card_id)}" style="width:70px"></td>
-          <td><select data-rarity="${esc(r.card_id)}">${RARITY.map((x) => `<option ${x === r.rarity ? 'selected' : ''}>${x}</option>`).join('')}</select></td><td><button data-rmcard="${esc(r.card_id)}" class="danger">Retirer</button></td></tr>`; }).join('')}</table>
+          <td><span class="tag rar-${esc(c.rarity)}">${esc(RARITY[c.rarity] || c.rarity)}</span></td><td><button data-rmcard="${esc(r.card_id)}" class="danger">Retirer</button></td></tr>`; }).join('')}</table>
         <div class="row2" style="margin-top:8px"><select id="addcard">${free.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button data-a="addcard" ${free.length ? '' : 'disabled'}>Ajouter à la collection</button><button class="big" data-a="savecol">Enregistrer</button></div></div>` : ''}`;
     }
     function playersTab() {
@@ -66,9 +70,14 @@
         <p class="note">Suspendre un compte l'empêche de se connecter et met fin à ses parties en cours. Les e-mails ne sont visibles que dans le tableau de bord Supabase.</p>`;
     }
     function rulesTab() {
-      const r = st.rules; const f = (k, l) => `<label>${l}</label><input type="number" min="1" name="${k}" value="${r[k]}">`;
-      return `<form class="panel" id="rulesform"><h2>Valeurs des règles</h2>${f('WIN', 'Nuggets pour gagner')}${f('HAND', 'Taille de la main')}${f('SLOTS', "Emplacements d'évolution par joueur")}${f('GOLD_MULT', 'Multiplicateur de la Poule en Or')}
-        <button class="big" type="submit" style="margin-top:8px">Enregistrer</button><p class="note">S'applique aux nouvelles parties.</p></form>`;
+      const r = st.rules, dk = st.deckR, ec = st.econ;
+      const f = (n, l, v, extra) => `<div><label>${l}</label><input type="number" name="${n}" value="${esc(v)}" ${extra || 'min="0"'}></div>`;
+      return `<form class="panel" id="rulesform"><h2>Règles de la partie</h2><div class="row2">${f('WIN', 'Nuggets pour gagner', r.WIN, 'min="1"')}${f('HAND', 'Taille de la main', r.HAND, 'min="1"')}${f('SLOTS', 'Emplacements par joueur', r.SLOTS, 'min="1"')}${f('GOLD_MULT', 'Multiplicateur Poule en Or', r.GOLD_MULT, 'min="1"')}</div>
+        <h2>Deck des joueurs</h2><div class="row2">${f('SIZE', 'Cartes dans le deck', dk.SIZE, 'min="1"')}${f('MIN_egg', 'Minimum oeufs', dk.MIN.egg)}${f('MIN_chick', 'Minimum poussins', dk.MIN.chick)}${f('MIN_hen', 'Minimum poules', dk.MIN.hen)}${f('MIN_factory', 'Minimum usines', dk.MIN.factory)}${f('MIN_GRAY_FACTORY', 'Minimum usines grises', dk.MIN_GRAY_FACTORY)}</div>
+        <div class="row2">${Object.keys(RARITY).filter((k) => k !== 'classique').map((k) => f('CAP_' + k, 'Maximum ' + RARITY[k], dk.CAPS[k])).join('')}</div>
+        <h2>Nuggets et boosters</h2><div class="row2">${f('BOOSTER_PRICE', 'Prix du booster (nuggets)', ec.BOOSTER_PRICE, 'min="1"')}${f('SPECIAL_PCT', 'Chance de carte spéciale (%)', Math.round(ec.SPECIAL_CHANCE * 100), 'min="0" max="100"')}${f('DAILY_CAP', 'Plafond de nuggets gagnés par jour', ec.DAILY_CAP, 'min="0"')}</div>
+        <div class="row2">${Object.keys(RARITY).map((k) => f('REC_' + k, 'Recyclage ' + RARITY[k], ec.RECYCLE[k])).join('')}</div>
+        <button class="big" type="submit" style="margin-top:8px">Enregistrer</button><p class="note">Les règles de partie s'appliquent aux nouvelles parties. Les règles de deck s'appliquent à l'enregistrement et au lancement d'une partie.</p></form>`;
     }
     function render() {
       const T = { cards: 'Cartes', cols: 'Collections', players: 'Joueurs', rules: 'Règles' };
@@ -86,16 +95,17 @@
       const d = t.dataset;
       if (d.tab) { st.tab = d.tab; st.msg = ''; render(); }
       else if (d.a === 'back') onBack();
-      else if (d.a === 'newcard') { st.editCard = { isNew: true, name: '', kind: 'egg', text: '', gold: false, spy: false, epic: false }; render(); }
+      else if (d.a === 'newcard') { st.editCard = { isNew: true, name: '', kind: 'egg', text: '', gold: false, spy: false, epic: false, rarity: 'classique' }; render(); }
       else if (d.a === 'cancelcard') { st.editCard = null; render(); }
       else if (d.editcard) { st.editCard = { ...st.cards.find((c) => c.id === d.editcard) }; render(); }
       else if (d.susp) { const c = st.cards.find((x) => x.id === d.susp); await run(() => S.client.from('cards').update({ suspended: !c.suspended }).eq('id', c.id), c.suspended ? 'Carte réactivée.' : 'Carte suspendue.'); }
       else if (d.opencol) { st.openCol = d.opencol; render(); }
       else if (d.release) { const c = st.cols.find((x) => x.id === d.release); await run(() => S.client.from('collections').update({ released: !c.released }).eq('id', c.id), c.released ? 'Collection dépubliée.' : 'Collection publiée.'); }
+      else if (d.sell) { const c = st.cols.find((x) => x.id === d.sell); await run(() => S.client.from('collections').update({ purchasable: !c.purchasable }).eq('id', c.id), c.purchasable ? 'Retirée de la vente.' : 'Mise en vente.'); }
       else if (d.rmcard) { await run(() => S.client.from('collection_cards').delete().eq('collection_id', st.openCol).eq('card_id', d.rmcard), 'Carte retirée.'); }
       else if (d.a === 'addcard') { const id = root.querySelector('#addcard').value; await run(() => S.client.from('collection_cards').insert({ collection_id: st.openCol, card_id: id, copies: 1 }), 'Carte ajoutée.'); }
       else if (d.a === 'savecol') {
-        const upd = [...root.querySelectorAll('[data-copies]')].map((i) => ({ collection_id: st.openCol, card_id: i.dataset.copies, copies: Math.max(0, +i.value || 0), rarity: root.querySelector(`[data-rarity="${i.dataset.copies}"]`).value }));
+        const upd = [...root.querySelectorAll('[data-copies]')].map((i) => ({ collection_id: st.openCol, card_id: i.dataset.copies, copies: Math.max(0, +i.value || 0) }));
         await run(() => S.client.from('collection_cards').upsert(upd), 'Collection enregistrée.');
       }
       else if (d.ban) {
@@ -108,7 +118,7 @@
       e.preventDefault(); const f = e.target; const fd = new FormData(f);
       if (f.id === 'cardform') {
         const c = st.editCard; const num = (k) => (fd.get(k) === '' || fd.get(k) == null ? null : +fd.get(k));
-        const row = { name: fd.get('name').trim(), kind: fd.get('kind'), text: fd.get('text'), value: num('value'), on_play: num('on_play'), gold: fd.has('gold'), spy: fd.has('spy'), epic: fd.has('epic') };
+        const row = { name: fd.get('name').trim(), kind: fd.get('kind'), text: fd.get('text'), value: num('value'), on_play: num('on_play'), gold: fd.has('gold'), spy: fd.has('spy'), epic: fd.has('epic'), rarity: fd.get('rarity'), max_per_deck: num('max_per_deck') };
         row.id = c.isNew ? slug(row.name) : c.id; if (!row.id) return say('Nom invalide.', false) || render();
         if (c.isNew && st.cards.some((x) => x.id === row.id)) return say('Une carte porte déjà cet identifiant.', false) || render();
         const file = fd.get('file');
@@ -122,8 +132,13 @@
       } else if (f.id === 'colform') {
         const name = fd.get('name').trim(); await run(() => S.client.from('collections').insert({ id: slug(name), name, description: fd.get('description') || '', cards_per_pack: +fd.get('cards_per_pack') || 5 }), 'Collection créée (brouillon).');
       } else if (f.id === 'rulesform') {
-        const v = {}; ['WIN', 'HAND', 'SLOTS', 'GOLD_MULT'].forEach((k) => { v[k] = Math.max(1, +fd.get(k) || 1); });
-        await run(() => S.client.from('settings').upsert({ key: 'rules', value: v }), 'Règles enregistrées.');
+        const g = (k, min) => Math.max(min === undefined ? 0 : min, Math.round(+fd.get(k)) || 0);
+        const rules = { WIN: g('WIN', 1), HAND: g('HAND', 1), SLOTS: g('SLOTS', 1), GOLD_MULT: g('GOLD_MULT', 1) };
+        const deck = { SIZE: g('SIZE', 1), MIN: { egg: g('MIN_egg'), chick: g('MIN_chick'), hen: g('MIN_hen'), factory: g('MIN_factory') }, MIN_GRAY_FACTORY: g('MIN_GRAY_FACTORY'), CAPS: {} };
+        Object.keys(RARITY).filter((k) => k !== 'classique').forEach((k) => { deck.CAPS[k] = g('CAP_' + k); });
+        const econ = { BOOSTER_PRICE: g('BOOSTER_PRICE', 1), SPECIAL_CHANCE: Math.min(100, g('SPECIAL_PCT')) / 100, DAILY_CAP: g('DAILY_CAP'), RECYCLE: {} };
+        Object.keys(RARITY).forEach((k) => { econ.RECYCLE[k] = g('REC_' + k); });
+        await run(() => S.client.from('settings').upsert([{ key: 'rules', value: rules }, { key: 'deck', value: deck }, { key: 'economy', value: econ }]), 'Réglages enregistrés.');
       }
     };
     load();

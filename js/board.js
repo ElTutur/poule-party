@@ -13,6 +13,7 @@
     let busy = false, toastTimer = null, drag = null;
 
     const view = () => session.view();
+    const rewardLine = (v) => !v.reward ? '' : v.reward.resigned ? '<p class="note">Tu as abandonné : pas de nuggets pour cette partie.</p>' : `<p><b>+${v.reward.gain} 🪙</b> ajoutés à ta réserve${v.reward.capped ? ' (plafond du jour atteint)' : ''}.</p>`;
     const canAct = (v) => !v.passing && v.winner === null && v.turn === v.me && !busy;
 
     function slotHtml(v, pi, i, mine, targets) {
@@ -81,7 +82,7 @@
 
     function overlayHtml(v, names) {
       const W = v.rules ? v.rules.CONFIG : { WIN: 20, HAND: 5, GOLD_MULT: 3 };
-      if (v.winner !== null) return `<div class="modal"><h2>🏆 ${esc(names[v.winner])} gagne !</h2><p>${v.players[v.winner].nuggets} nuggets en ${v.turnCount} tours.</p>${session.restart ? '<button class="big" data-act="restart">Rejouer</button>' : ''}<button class="big" data-act="back">Menu</button></div>`;
+      if (v.winner !== null) return `<div class="modal"><h2>🏆 ${esc(names[v.winner])} gagne !</h2><p>${v.players[v.winner].nuggets} nuggets en ${v.turnCount} tours.</p>${rewardLine(v)}${session.restart ? '<button class="big" data-act="restart">Rejouer</button>' : ''}<button class="big" data-act="back">Menu</button></div>`;
       if (v.reveal) return `<div class="modal"><h2>🕵️ Main de ${esc(names[1 - v.me])}</h2>${session.local ? `<p>${esc(names[v.me])} seul regarde l'écran !</p>` : ''}<div class="row">${v.reveal.cards.map((id) => `<img src="${imgOf(id)}" alt="${esc(nameOf(id))}">`).join('') || '<em>Main vide</em>'}</div><button class="big" data-act="ack">J'ai vu</button></div>`;
       if (v.passing) return `<div class="modal"><h2>${esc(names[v.me])}, à toi !</h2><p>${esc(v.passMsg || '')}</p><p>Passe l'écran, puis touche le bouton.</p><button class="big" data-act="go">Je suis ${esc(names[v.me])}</button></div>`;
       if (ui.log) return `<div class="modal"><h2>Journal</h2><div class="logtext">${v.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div><button class="big" data-act="closeoverlay">Fermer</button></div>`;
