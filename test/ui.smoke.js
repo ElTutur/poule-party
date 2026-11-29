@@ -30,6 +30,7 @@ async function drag(w, card, target) {   // simule un glisser-déposer : le doig
   ok(!/Jouer en ligne/.test(q(w, '#root').textContent) && /Mode hors ligne/.test(q(w, '#root').textContent), 'menu : pas de jeu en ligne sans configuration, message clair');
   await click(w, q(w, '[data-go="local"]')); await click(w, q(w, '[data-act="go"]'));
   ok(qa(w, '.hand .card').length === 5, 'partie locale : 5 cartes en main');
+  ok(!q(w, '[data-act="discard"]') && !!q(w, '.duo-mid .dpile.deck') && !!q(w, '.duo-mid .dpile.pile-discard') && !!q(w, '.board.own .who .mn'), 'partie à 2 : pioche et défausse au milieu, plus de bouton Défausser, nuggets à côté du nom');
 
   // ---------- 2. toucher : sélectionner puis toucher un emplacement ----------
   const egg = qa(w, '.hand .card').find((c) => /^oeuf/.test(c.dataset.id));
@@ -43,7 +44,7 @@ async function drag(w, card, target) {   // simule un glisser-déposer : le doig
 
   // ---------- 3. glisser-déposer : un Oeuf sur un emplacement ----------
   for (let i = 0; i < 30 && !qa(w, '.hand .card').some((c) => /^oeuf/.test(c.dataset.id)); i++) {
-    await click(w, q(w, '[data-act="discard"]')); await click(w, qa(w, '.hand .card')[0]); { const e = q(w, '[data-act="end"]'); if (e && !e.disabled) await click(w, e); } await click(w, q(w, '[data-act="go"]'));
+    await click(w, qa(w, '.hand .card')[0]); await click(w, q(w, '.pile-discard')); { const e = q(w, '[data-act="end"]'); if (e && !e.disabled) await click(w, e); } await click(w, q(w, '[data-act="go"]'));
   }
   const egg2 = qa(w, '.hand .card').find((c) => /^oeuf/.test(c.dataset.id));
   const slot = qa(w, '.board.mine .slot[data-slot]')[2];
@@ -81,7 +82,7 @@ async function drag(w, card, target) {   // simule un glisser-déposer : le doig
         ev(w, c, 'pointerdown', 5, 5); ev(w, w, 'pointerup', 5, 5);
       }
       const col = q(w, '[data-collect]'); if (!done && col) { await click(w, col); done = true; }
-      if (!done) { const ds = q(w, '[data-act="discard"]'); if (ds && !ds.disabled) { await click(w, ds); const cc = qa(w, '.hand .card:not(.back)')[0]; cc && await click(w, cc); } }
+      if (!done) { const en = q(w, '[data-act="end"]'); const cc = qa(w, '.hand .card:not(.back)')[0]; if (cc && en && en.disabled) { await click(w, cc); await click(w, q(w, '.pile-discard')); } }
       const end = q(w, '[data-act="end"]'); if (end && !end.disabled && !q(w, '.overlay .modal')) await click(w, end);
       actions++;
     }

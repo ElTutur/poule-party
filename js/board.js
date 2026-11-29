@@ -99,6 +99,13 @@
       const seat = (cls, list) => `<section class="opps seat ${cls}" ${list.length ? '' : 'hidden'}>${list.map((pi) => `<div class="sbox">${miniHtml(v, pi, names)}</div>`).join('')}</section>`;
       return seat('seat-l', left) + seat('seat-t', top) + seat('seat-r', right);
     }
+    // Pioche et défausse (dos de cartes) : on glisse une carte sur la défausse pour la défausser.
+    function pileHtml(v, kind) {
+      return kind === 'deck'
+        ? `<div class="dpile deck"><div class="dback"><img src="assets/cards/dos.png" alt="" draggable="false"></div><span>Pioche ${v.deckCount}</span></div>`
+        : `<div class="dpile pile-discard ${v.discardCount ? '' : 'empty'}"><div class="dback"><img src="assets/cards/dos.png" alt="" draggable="false"></div><span>Défausse ${v.discardCount}</span></div>`;
+    }
+    const pilesHtml = (v) => `<div class="piles">${pileHtml(v, 'deck')}${pileHtml(v, 'discard')}</div>`;
     // Milieu de la table : pioche, défausse (on y glisse une carte pour la défausser) et classement.
     function centerHtml(v, names, middle) {
       const n = v.players.length; const win = v.win || (v.rules ? v.rules.CONFIG.WIN : 20);
@@ -106,8 +113,7 @@
       const rank = idx.map((i, r) => `<li class="${i === v.me ? 'me' : ''} ${v.turn === i && v.winner === null ? 'turn' : ''} ${v.players[i].out ? 'out' : ''}"><span class="rk">${r + 1}</span><span class="rn">${esc(names[i])}</span><b>${v.players[i].nuggets}</b></li>`).join('');
       return `<div class="center">
         <div class="ranking"><h3>Classement · but ${win} 🍗</h3><ol class="rank" style="--rows:${Math.ceil(n / (n > 4 ? 2 : 1))}">${rank}</ol></div>
-        <div class="piles"><div class="dpile deck"><div class="dback"><img src="assets/cards/dos.png" alt="" draggable="false"></div><span>Pioche ${v.deckCount}</span></div>
-          <div class="dpile pile-discard ${v.discardCount ? '' : 'empty'}"><div class="dback"><img src="assets/cards/dos.png" alt="" draggable="false"></div><span>Défausse ${v.discardCount}</span></div></div>
+        ${pilesHtml(v)}
         ${middle}</div>`;
     }
     // Ajuste l'échelle des plateaux adverses et leur répartition pour que tout tienne, de façon uniforme.
@@ -183,16 +189,15 @@
       const pill = (pi) => `<span class="pill ${v.turn === pi ? 'active' : ''} ${v.players[pi].out ? 'out' : ''} ${many && pi === op ? 'watched' : ''}" ${many && pi !== me ? `data-watch="${pi}"` : ''}>${esc(names[pi])} <b>${v.players[pi].nuggets}</b>${many ? '' : '/' + win} 🍗${v.clock && !v.players[pi].out ? ` <span class="clk" data-clk="${pi}">${fmt(leftOf(v, pi))}</span>` : ''}</span>`;
       const canPlayDirect = mineTurn && direct && G.targets(v, me, ui.selected).direct;
       const middle = `<div class="middle"><div class="status">${status}</div><div class="info">${info}</div>
-          <div class="actions">${many ? '' : `<span class="pile">Pioche ${v.deckCount}</span><span class="pile pile-discard">Défausse ${v.discardCount}</span>`}
+          <div class="actions">
             <button data-act="play" ${canPlayDirect ? '' : 'disabled'}>Jouer</button>
-            ${many ? '' : `<button data-act="discard" class="${ui.discardMode ? 'on' : ''}" ${mineTurn && !v.actionUsed ? '' : 'disabled'}>${ui.discardMode ? 'Annuler' : 'Défausser'}</button>`}
             <button data-act="end" ${mineTurn && (v.actionUsed || hand.length === 0) ? '' : 'disabled'}>Fin du tour</button></div></div>`;
       ui.ctx = { v, names };
       root.innerHTML = `<div class="game ${many ? 'multi' : ''} ${ui.discardMode ? 'discard-mode' : ''} ${ui.inspect ? 'inspect' : ''}" ${many ? `data-opps="${v.players.length - 1}" style="--k:${(ui.k || 1).toFixed(3)}"` : ''}>
         <header class="bar">${opts.onBack ? '<button data-act="back" class="ghost">‹ Menu</button>' : ''}<div class="score ${many ? 'many' : ''}">${(many ? [me] : v.players.map((_, i) => i)).map((i) => pill(i)).join('')}${many ? `<span class="pill goal">but ${win} 🍗</span>` : ''}</div>
           <div class="bar-btns"><button data-act="bulb" class="bulb-main ${ui.inspect ? 'on' : ''}" aria-label="Lire l'effet d'une carte">💡</button><button data-act="log" class="ghost">Journal</button><button data-act="rules" class="ghost">?</button>${window.PPAudio ? `<button data-act="sound" class="ghost" aria-label="Musique">${window.PPAudio.prefs().music ? '🔊' : '🔇'}</button>` : ''}</div></header>
-        ${many ? `<div class="table">${seatsHtml(v, names)}${centerHtml(v, names, middle)}</div>` : `${boardHtml(v, op, false, `${esc(names[op])} · ${v.players[op].out ? 'a quitté la partie' : `main ${v.players[op].handCount}`}`)}${middle}`}
-        ${boardHtml(v, me, mineTurn, `${esc(names[me])}${v.passing ? '' : ' (toi)'}${many ? ` <b class="mn">${v.players[me].nuggets} 🍗</b>` : ''}`)}
+        ${many ? `<div class="table">${seatsHtml(v, names)}${centerHtml(v, names, middle)}</div>` : `${boardHtml(v, op, false, `${esc(names[op])} <b class="mn">${v.players[op].nuggets} 🍗</b> · ${v.players[op].out ? 'a quitté la partie' : `✋${v.players[op].handCount}`}`)}<div class="duo-mid">${pileHtml(v, 'deck')}${middle}${pileHtml(v, 'discard')}</div>`}
+        ${boardHtml(v, me, mineTurn, `${esc(names[me])}${v.passing ? '' : ' (toi)'}<b class="mn">${v.players[me].nuggets} 🍗</b>`)}
         <div class="hand">${handHtml}</div>
         <div id="overlay" class="overlay" ${overlayHtml(v, names) ? '' : 'hidden'}>${overlayHtml(v, names)}</div>
       </div>`;
