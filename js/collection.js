@@ -126,6 +126,7 @@
         <p class="note">Les cartes grisées avec un cadenas ne sont pas encore débloquées. Touche une carte pour voir les détails.</p>${detail}
         <div class="cgrid">${grid || '<p class="note">Aucune carte.</p>'}</div>`;
     }
+    const packImg = (c) => `<img class="pack" src="${esc(c.image || `assets/boosters/${c.id}.png`)}" alt="" onerror="this.outerHTML='<span class=&quot;gift&quot;>🎁</span>'">`;
     function boostersTab() {
       const map = cardsMap(), mine = st.data.boosters || {};
       const cols = st.data.collections.filter((c) => !c.is_base && c.released).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
@@ -134,11 +135,11 @@
       const have = cols.filter((c) => mine[c.id] > 0);
       const nOf = (c) => st.data.links.filter((l) => l.collection_id === c.id && l.copies > 0 && map[l.card_id]).length;
       const own = have.length
-        ? have.map((c) => `<div class="panel row2"><span><b>${esc(c.name)}</b><br><span class="note">${c.cards_per_pack} cartes par booster</span></span><span><b>× ${mine[c.id]}</b> <button class="big" data-open="${esc(c.id)}" ${st.busy ? 'disabled' : ''}>Ouvrir</button></span></div>`).join('')
+        ? have.map((c) => `<div class="panel row2"><span class="packrow">${packImg(c)}<span><b>${esc(c.name)}</b><br><span class="note">${c.cards_per_pack} cartes par booster</span></span></span><span><b>× ${mine[c.id]}</b> <button class="big" data-open="${esc(c.id)}" ${st.busy ? 'disabled' : ''}>Ouvrir</button></span></div>`).join('')
         : '<p class="note panel">Tu n\'as aucun booster pour le moment. Tu peux en acheter dans la boutique.</p>';
-      const all = cols.map((c, i) => `<div class="panel"><h3>${esc(c.name)} ${i === 0 ? '<span class="tag green">la plus récente</span>' : ''} ${c.purchasable ? '<span class="tag blue">en vente</span>' : '<span class="tag">plus en vente</span>'}</h3>
+      const all = cols.map((c, i) => `<div class="panel"><div class="packrow">${packImg(c)}<div><h3>${esc(c.name)} ${i === 0 ? '<span class="tag green">la plus récente</span>' : ''} ${c.purchasable ? '<span class="tag blue">en vente</span>' : '<span class="tag">plus en vente</span>'}</h3>
           <p class="note">${esc(c.description || '')}${c.description ? '<br>' : ''}${c.cards_per_pack} cartes par booster · ${nOf(c)} cartes possibles · la dernière peut être spéciale${mine[c.id] ? ` · tu en as ${mine[c.id]}` : ''}</p>
-          ${c.purchasable && onShop ? `<button data-a="shop">Voir en boutique</button>` : ''}</div>`).join('');
+          ${c.purchasable && onShop ? `<button data-a="shop">Voir en boutique</button>` : ''}</div></div></div>`).join('');
       return `<h2>Mes boosters ${total ? `(${total})` : ''}</h2>${own}<h2>Tous les boosters</h2><p class="note">Ceux qui existent ou ont existé. Les achats se font dans la boutique.</p>${all}`;
     }
     function revealModal() {

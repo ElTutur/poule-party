@@ -64,7 +64,7 @@
         <table><tr><th></th><th>Carte</th><th>Exemplaires</th><th>Rareté</th><th></th></tr>${rows.map((r) => { const c = st.cards.find((x) => x.id === r.card_id) || { id: r.card_id, name: r.card_id };
           return `<tr><td><img src="${esc(imgOf(c))}" alt=""></td><td>${esc(c.name)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}</td><td><input type="number" min="0" value="${r.copies}" data-copies="${esc(r.card_id)}" style="width:70px"></td>
           <td><span class="tag rar-${esc(c.rarity)}">${esc(RARITY[c.rarity] || c.rarity)}</span></td><td><button data-rmcard="${esc(r.card_id)}" class="danger">Retirer</button></td></tr>`; }).join('')}</table>
-        ${open.is_base ? '' : `<div class="row2"><div><label>Prix du booster (🍗, vide = prix standard)</label><input id="colpn" type="number" min="0" value="${open.price_nuggets == null ? '' : open.price_nuggets}"></div><div><label>Prix en plumes d'or 🪶 (0 = aucune)</label><input id="colpp" type="number" min="0" value="${open.price_plumes || 0}"></div></div><p class="note">Un booster avec des plumes d'or n'est jamais offert : il se paie en plumes seules (🍗 à 0) ou en plumes + nuggets.</p>`}<div class="row2" style="margin-top:8px"><select id="addcard">${free.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button data-a="addcard" ${free.length ? '' : 'disabled'}>Ajouter à la collection</button><button class="big" data-a="savecol">Enregistrer</button></div></div>` : ''}`;
+        ${open.is_base ? '' : `<div class="row2"><div><label>Prix du booster (🍗, vide = prix standard)</label><input id="colpn" type="number" min="0" value="${open.price_nuggets == null ? '' : open.price_nuggets}"></div><div><label>Prix en plumes d'or 🪶 (0 = aucune)</label><input id="colpp" type="number" min="0" value="${open.price_plumes || 0}"></div></div><p class="note">Un booster avec des plumes d'or n'est jamais offert : il se paie en plumes seules (🍗 à 0) ou en plumes + nuggets.</p><label>Image du booster (PNG transparent, ratio 403 × 560, idéalement 806 × 1120)</label><input id="colimg" type="file" accept="image/png,image/webp,image/jpeg"><p class="note">Image actuelle : ${esc(open.image || `assets/boosters/${open.id}.png (par défaut)`)}</p>`}<div class="row2" style="margin-top:8px"><select id="addcard">${free.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button data-a="addcard" ${free.length ? '' : 'disabled'}>Ajouter à la collection</button><button class="big" data-a="savecol">Enregistrer</button></div></div>` : ''}`;
     }
     const dt = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
     function shopTab() {
@@ -178,6 +178,13 @@
         const upd = [...root.querySelectorAll('[data-copies]')].map((i) => ({ collection_id: st.openCol, card_id: i.dataset.copies, copies: Math.max(0, +i.value || 0) }));
         const open = st.cols.find((c) => c.id === st.openCol); const price = {};
         if (open && !open.is_base) { const pn = root.querySelector('#colpn').value; price.price_nuggets = pn === '' ? null : Math.max(0, Math.round(+pn)); price.price_plumes = Math.max(0, Math.round(+root.querySelector('#colpp').value || 0)); }
+        const imgF = root.querySelector('#colimg');
+        if (open && !open.is_base && imgF && imgF.files && imgF.files[0]) {
+          const file = imgF.files[0]; const path = `boosters/${open.id}-${Date.now()}.${(file.name.split('.').pop() || 'png').toLowerCase()}`;
+          const up = await S.client.storage.from('cards').upload(path, file, { upsert: true });
+          if (up.error) { say("Envoi de l'image impossible : " + up.error.message, false); return render(); }
+          price.image = S.client.storage.from('cards').getPublicUrl(path).data.publicUrl;
+        }
         await run(async () => { const r1 = await S.client.from('collection_cards').upsert(upd); if (r1.error) return r1; return Object.keys(price).length ? S.client.from('collections').update(price).eq('id', st.openCol) : r1; }, 'Collection enregistrée.');
       }
       else if (d.ban) {

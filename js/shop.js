@@ -11,10 +11,12 @@
     return h >= 48 ? `${Math.floor(h / 24)} jours` : h >= 1 ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`;
   }
   function mount(root, { me, onBack, onChanged, onBoosters }) {
-    const st = { d: null, cards: {}, msg: '', ok: true, confirm: null, busy: false, skew: 0 };
+    const packImg = (id) => `<img class="pack" src="${esc((st.packs && st.packs[id]) || `assets/boosters/${id}.png`)}" alt="" onerror="this.outerHTML='<div class=&quot;gift&quot;>🎁</div>'">`;
+    const st = { d: null, cards: {}, packs: {}, msg: '', ok: true, confirm: null, busy: false, skew: 0 };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
     async function load() {
-      const [r, c] = await Promise.all([S.callMatch({ op: 'shop_list' }), S.client.from('cards').select('id, name, image, rarity, text')]);
+      const [r, c, co] = await Promise.all([S.callMatch({ op: 'shop_list' }), S.client.from('cards').select('id, name, image, rarity, text'), S.client.from('collections').select('id, image')]);
+      st.packs = Object.fromEntries(((co && co.data) || []).filter((x) => x.image).map((x) => [x.id, x.image]));
       if (!r.ok) say(r.error || 'Boutique indisponible.', false); else { st.d = r; st.skew = new Date(r.now).getTime() - Date.now(); }
       st.cards = Object.fromEntries(((c && c.data) || []).map((x) => [x.id, x])); render();
     }
@@ -22,7 +24,7 @@
     function tile(o) {
       const c = st.cards[o.card_id]; const used = o.limit != null && o.bought >= o.limit; const pl = o.price_plumes | 0; const can = !used && st.d.nuggets >= o.price && (st.d.plumes | 0) >= pl;
       const promo = o.original_price && o.original_price > o.price;
-      const pic = o.kind === 'card' && c ? `<img src="${esc(imgOf(c))}" alt="${esc(c.name)}">` : `<div class="gift">🎁</div>`;
+      const pic = o.kind === 'card' && c ? `<img src="${esc(imgOf(c))}" alt="${esc(c.name)}">` : o.kind === 'booster' ? packImg(o.collection_id) : `<div class="gift">🎁</div>`;
       const boosterNote = o.kind === 'booster' ? `<p class="note">${o.cards_per_pack} cartes par booster · tu en as <b>${o.have | 0}</b></p>` : '';
       const contents = o.kind === 'bundle' ? `<p class="note">${Object.entries(o.bundle.cards || {}).map(([id, n]) => `${n} × ${esc((st.cards[id] || { name: id }).name)}`).concat(o.bundle.boosters ? [`${o.bundle.boosters} booster${o.bundle.boosters > 1 ? 's' : ''} offert${o.bundle.boosters > 1 ? 's' : ''}`] : []).join(', ')}</p>` : (c && c.text ? `<p class="note">${esc(c.text)}</p>` : '');
       const label = st.confirm === o.key ? 'Confirmer ?' : used ? 'Déjà acheté' : `${promo ? `<s>${o.original_price}</s> ` : ''}${[o.price > 0 || !pl ? `${o.price} 🍗` : '', pl ? `${pl} 🪶` : ''].filter(Boolean).join(' + ')}`;

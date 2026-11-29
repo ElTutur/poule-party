@@ -290,3 +290,10 @@ button.rk.you { background: #fff1c7; border-color: var(--hot); }
 .layer.fresh { animation: pp-fresh 1.4s ease-out 1; border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { .layer.fresh { animation: none; outline: 3px solid var(--hot); } }
 .rolebadge { font-size: .7rem; }
+
+/* boosters : image du paquet (PNG transparent, ratio des cartes) */
+img.pack { aspect-ratio: 403 / 560; object-fit: contain; background: none; box-shadow: none; border-radius: 0; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+.offer > img.pack { width: 84px; }
+.packrow { display: flex; align-items: center; gap: 12px; }
+.packrow > img.pack, .packrow .gift { width: 56px; flex: none; }
+.packrow .gift { display: inline-flex; align-items: center; justify-content: center; aspect-ratio: 403 / 560; font-size: 1.8rem; background: var(--acc); border-radius: 6px; }
