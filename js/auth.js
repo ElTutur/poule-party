@@ -7,7 +7,7 @@
     'Email not confirmed': "Confirme d'abord ton e-mail (clique sur le lien reçu).",
     'User already registered': 'Un compte existe déjà avec cet e-mail.',
   };
-  const tr = (m) => MSG[m] || (/Password should be at least/.test(m) ? 'Mot de passe trop court (6 caractères minimum).' : m);
+  const tr = (m) => MSG[m] || (/Password should be at least/.test(m) ? 'Mot de passe trop court (8 caractères minimum).' : m);
 
   function mount(root, { onDone, onBack }) {
     let tab = 'login', msg = '', ok = false, busy = false;
@@ -17,8 +17,8 @@
         <form class="panel" id="f" autocomplete="on">
           ${tab === 'signup' ? '<label>Pseudo (3 à 16 caractères, lettres, chiffres, _ -)</label><input name="username" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_\\-]+" autocomplete="username">' : ''}
           <label>E-mail</label><input name="email" type="email" required autocomplete="email">
-          ${tab !== 'reset' ? `<label>Mot de passe</label><input name="password" type="password" required minlength="6" autocomplete="${tab === 'login' ? 'current-password' : 'new-password'}">` : ''}
-          ${tab === 'signup' ? '<label>Confirmer le mot de passe</label><input name="password2" type="password" required minlength="6" autocomplete="new-password">' : ''}
+          ${tab !== 'reset' ? `<label>Mot de passe</label><input name="password" type="password" required minlength="${tab === 'login' ? 1 : 8}" autocomplete="${tab === 'login' ? 'current-password' : 'new-password'}">` : ''}
+          ${tab === 'signup' ? '<label>Confirmer le mot de passe</label><input name="password2" type="password" required minlength="8" autocomplete="new-password">' : ''}
           <p class="${ok ? 'okmsg' : 'err'}">${esc(msg)}</p>
           <button class="big" type="submit" ${busy ? 'disabled' : ''}>${tab === 'login' ? 'Se connecter' : tab === 'signup' ? "Créer mon compte" : 'Envoyer le lien de réinitialisation'}</button>
         </form>
@@ -40,6 +40,7 @@
           busy = false; onDone(); return;
         } else if (tab === 'signup') {
           if (f.password !== f.password2) throw new Error('Les deux mots de passe sont différents.');
+          if (f.password.length < 8) throw new Error('Mot de passe trop court (8 caractères minimum).');
           const { data, error } = await S.client.auth.signUp({ email: f.email, password: f.password, options: { data: { username: f.username } } });
           if (error) throw error;
           if (data.session) { busy = false; onDone(); return; }
@@ -54,5 +55,24 @@
     };
     render();
   }
-  window.PPAuth = { mount };
+  // Écran affiché quand on arrive depuis le lien « mot de passe oublié » : choisir un nouveau mot de passe.
+  function mountRecovery(root, { onDone, onBack }) {
+    let msg = '', busy = false;
+    function render() {
+      root.innerHTML = `<div class="page"><h1>Nouveau mot de passe</h1><form class="panel" id="rf" autocomplete="on"><p class="note">Choisis un nouveau mot de passe (8 caractères minimum).</p>
+        <label>Nouveau mot de passe</label><input name="p1" type="password" required minlength="8" autocomplete="new-password"><label>Confirmer</label><input name="p2" type="password" required minlength="8" autocomplete="new-password">
+        <p class="err">${esc(msg)}</p><button class="big" type="submit" ${busy ? 'disabled' : ''}>Enregistrer</button></form><button class="ghost" data-a="back">Annuler</button></div>`;
+    }
+    root.onclick = (e) => { if (e.target.closest('[data-a="back"]')) onBack(); };
+    root.onsubmit = async (e) => {
+      e.preventDefault(); if (busy) return; const f = Object.fromEntries(new FormData(e.target).entries());
+      if (f.p1 !== f.p2) { msg = 'Les deux mots de passe sont différents.'; return render(); }
+      busy = true; msg = ''; render();
+      const { error } = await S.client.auth.updateUser({ password: f.p1 }); busy = false;
+      if (error) { msg = tr(error.message || String(error)); return render(); }
+      onDone();
+    };
+    render();
+  }
+  window.PPAuth = { mount, mountRecovery };
 })();

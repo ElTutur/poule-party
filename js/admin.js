@@ -9,18 +9,19 @@
   const imgOf = (c) => c.image || `assets/cards/${c.id}.png`;
 
   function mount(root, { me, onBack, onRulesChanged }) {
-    const st = { tab: 'cards', msg: '', ok: true, cards: [], cols: [], links: [], players: [], rules: {}, deckR: {}, econ: {}, editCard: null, editSeries: null, series: [], openCol: null, offers: [], reports: [], editOffer: null };
+    const st = { tab: 'cards', msg: '', ok: true, cards: [], cols: [], links: [], players: [], rules: {}, deckR: {}, econ: {}, editCard: null, editSeries: null, series: [], openCol: null, offers: [], reports: [], editOffer: null, pq: '', ppage: 0, hasMore: false, log: [] };
+    const isOwner = me.role === 'owner'; const C = (t, o) => window.PPUI.confirm(t, o);
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
 
     async function load() {
       const [c, co, l, p, r, sr] = await Promise.all([
         S.client.from('cards').select('*').order('created_at'), S.client.from('collections').select('*').order('created_at'),
-        S.client.from('collection_cards').select('*'), S.client.from('profiles').select('*').order('created_at', { ascending: false }), S.client.from('settings').select('*').in('key', ['rules', 'deck', 'economy']), S.client.from('series').select('*').order('sort'),
+        S.client.from('collection_cards').select('*'), Promise.resolve({ data: [] }), S.client.from('settings').select('*').in('key', ['rules', 'deck', 'economy']), S.client.from('series').select('*').order('sort'),
       ]);
       st.series = sr && !sr.error ? sr.data || [] : [];
       const bad = [c, co, l, p].find((x) => x.error);
       if (bad) { say('Erreur de chargement : ' + bad.error.message, false); }
-      st.cards = c.data || []; st.cols = co.data || []; st.links = l.data || []; st.players = p.data || [];
+      st.cards = c.data || []; st.cols = co.data || []; st.links = l.data || [];
       const set = {}; (r.data || []).forEach((x) => { set[x.key] = x.value; });
       st.rules = Object.assign({ WIN: 20, HAND: 5, SLOTS: 4, GOLD_MULT: 3 }, set.rules || {}); st.deckR = D.rules(set.deck); st.econ = D.economy(set.economy);
       render();
@@ -63,7 +64,7 @@
         <table><tr><th></th><th>Carte</th><th>Exemplaires</th><th>Rareté</th><th></th></tr>${rows.map((r) => { const c = st.cards.find((x) => x.id === r.card_id) || { id: r.card_id, name: r.card_id };
           return `<tr><td><img src="${esc(imgOf(c))}" alt=""></td><td>${esc(c.name)}${c.suspended ? ' <span class="tag red">suspendue</span>' : ''}</td><td><input type="number" min="0" value="${r.copies}" data-copies="${esc(r.card_id)}" style="width:70px"></td>
           <td><span class="tag rar-${esc(c.rarity)}">${esc(RARITY[c.rarity] || c.rarity)}</span></td><td><button data-rmcard="${esc(r.card_id)}" class="danger">Retirer</button></td></tr>`; }).join('')}</table>
-        <div class="row2" style="margin-top:8px"><select id="addcard">${free.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button data-a="addcard" ${free.length ? '' : 'disabled'}>Ajouter à la collection</button><button class="big" data-a="savecol">Enregistrer</button></div></div>` : ''}`;
+        ${open.is_base ? '' : `<div class="row2"><div><label>Prix du booster (🍗, vide = prix standard)</label><input id="colpn" type="number" min="0" value="${open.price_nuggets == null ? '' : open.price_nuggets}"></div><div><label>Prix en plumes d'or 🪶 (0 = aucune)</label><input id="colpp" type="number" min="0" value="${open.price_plumes || 0}"></div></div><p class="note">Un booster avec des plumes d'or n'est jamais offert : il se paie en plumes seules (🍗 à 0) ou en plumes + nuggets.</p>`}<div class="row2" style="margin-top:8px"><select id="addcard">${free.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button data-a="addcard" ${free.length ? '' : 'disabled'}>Ajouter à la collection</button><button class="big" data-a="savecol">Enregistrer</button></div></div>` : ''}`;
     }
     const dt = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
     function shopTab() {
@@ -76,14 +77,14 @@
         <label>Carte (type « une carte »)</label><select name="card_id"><option value="">—</option>${st.cards.map((c) => `<option value="${esc(c.id)}" ${e.card_id === c.id ? 'selected' : ''}>${esc(c.name)} (${esc(RARITY[c.rarity] || c.rarity)})</option>`).join('')}</select>
         <label>Contenu du lot : identifiant:quantité, séparés par des virgules (ex. poule:2, oeuf:3)</label><input name="bundle_cards" value="${esc(bundleTxt)}">
         <label>Boosters offerts dans le lot</label><input name="bundle_boosters" type="number" min="0" max="20" value="${esc((e.bundle && e.bundle.boosters) || 0)}">
-        <div class="row2"><div><label>Prix (nuggets)</label><input name="price" type="number" min="0" required value="${esc(e.price)}"></div><div><label>Ancien prix (promo, facultatif)</label><input name="original_price" type="number" min="0" value="${esc(e.original_price)}"></div><div><label>Limite par joueur (facultatif)</label><input name="limit_per_user" type="number" min="1" value="${esc(e.limit_per_user)}"></div></div>
+        <div class="row2"><div><label>Prix (nuggets 🍗)</label><input name="price" type="number" min="0" required value="${esc(e.price)}"></div><div><label>Prix (plumes d'or 🪶)</label><input name="price_plumes" type="number" min="0" value="${esc(e.price_plumes || 0)}"></div><div><label>Ancien prix (promo, facultatif)</label><input name="original_price" type="number" min="0" value="${esc(e.original_price)}"></div><div><label>Limite par joueur (facultatif)</label><input name="limit_per_user" type="number" min="1" value="${esc(e.limit_per_user)}"></div></div>
         <div class="row2"><div><label>Début</label><input name="starts_at" type="datetime-local" value="${dt(e.starts_at)}"></div><div><label>Fin (vide = sans fin)</label><input name="ends_at" type="datetime-local" value="${dt(e.ends_at)}"></div></div>
         <label><input type="checkbox" name="active" style="width:auto" ${e.active === false ? '' : 'checked'}> Offre active</label>
         <div class="row2"><button class="big" type="submit">Enregistrer</button><button type="button" data-a="canceloffer">Annuler</button></div></form>` : '';
       const now = Date.now();
       const status = (o) => !o.active ? '<span class="tag">désactivée</span>' : new Date(o.starts_at).getTime() > now ? '<span class="tag blue">à venir</span>' : o.ends_at && new Date(o.ends_at).getTime() <= now ? '<span class="tag red">terminée</span>' : '<span class="tag green">en cours</span>';
       return `<p class="note">La boutique propose chaque jour 2 cartes classiques et 2 rares, et chaque semaine 1 carte spéciale (automatique, selon les prix des règles). Ici : promos, lots et cartes d'événement avec dates de début et de fin.</p><button data-a="newoffer">+ Nouvelle offre</button>${form}
-        <table><tr><th>Offre</th><th>Prix</th><th>Période</th><th>État</th><th></th></tr>${st.offers.map((o) => `<tr><td><b>${esc(o.title)}</b><br><span class="note">${o.kind === 'bundle' ? 'lot' : esc(o.card_id)}</span></td><td>${o.original_price ? `<s>${o.original_price}</s> ` : ''}${o.price}</td>
+        <table><tr><th>Offre</th><th>Prix</th><th>Période</th><th>État</th><th></th></tr>${st.offers.map((o) => `<tr><td><b>${esc(o.title)}</b><br><span class="note">${o.kind === 'bundle' ? 'lot' : esc(o.card_id)}</span></td><td>${o.original_price ? `<s>${o.original_price}</s> ` : ''}${o.price} 🍗${o.price_plumes ? ` + ${o.price_plumes} 🪶` : ''}</td>
         <td class="note">${new Date(o.starts_at).toLocaleString('fr-FR')}<br>${o.ends_at ? '→ ' + new Date(o.ends_at).toLocaleString('fr-FR') : 'sans fin'}</td><td>${status(o)}</td><td><button data-editoffer="${o.id}">Modifier</button> <button class="danger" data-deloffer="${o.id}">Supprimer</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">Aucune offre.</td></tr>'}</table>`;
     }
     function reportsTab() {
@@ -91,12 +92,20 @@
       return `<table><tr><th>Date</th><th>Signalé</th><th>Raison</th><th>Par</th><th></th></tr>${st.reports.map((r) => `<tr><td>${new Date(r.created_at).toLocaleDateString('fr-FR')}</td><td><b>${esc(r.reported_name)}</b></td><td>${esc(R[r.reason] || r.reason)}<br><span class="note">${esc(r.details)}</span></td><td>${esc(r.reporter_name)}</td>
         <td>${r.status === 'open' ? `<button data-resolve="${r.id}">Traité</button> <button class="danger" data-ban="${r.reported}" data-to="1">Suspendre le joueur</button>` : '<span class="tag green">traité</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="note">Aucun signalement.</td></tr>'}</table>`;
     }
+    const roleTag = (r) => (r === 'owner' ? '<span class="tag blue">propriétaire</span>' : r === 'admin' ? '<span class="tag blue">admin</span>' : 'joueur');
     function playersTab() {
-      return `<table><tr><th>Pseudo</th><th>Rôle</th><th>État</th><th>Inscrit le</th><th></th></tr>${st.players.map((p) => { const self = p.id === me.id;
-        return `<tr><td><b>${esc(p.username)}</b>${self ? ' (toi)' : ''}</td><td>${p.role === 'admin' ? '<span class="tag blue">admin</span>' : 'joueur'}</td><td>${p.suspended ? '<span class="tag red">suspendu</span>' : '<span class="tag green">actif</span>'}</td>
-        <td>${new Date(p.created_at).toLocaleDateString('fr-FR')}</td><td>${self ? '' : `<button data-ban="${p.id}" data-to="${p.suspended ? 0 : 1}" class="${p.suspended ? '' : 'danger'}">${p.suspended ? 'Réactiver' : 'Suspendre'}</button> <button data-role="${p.id}" data-to="${p.role === 'admin' ? 'player' : 'admin'}">${p.role === 'admin' ? 'Retirer admin' : 'Rendre admin'}</button>`}</td></tr>`; }).join('')}</table>
-        <p class="note">Suspendre un compte l'empêche de se connecter et met fin à ses parties en cours. Les e-mails ne sont visibles que dans le tableau de bord Supabase.</p>`;
+      return `<form class="row2" id="pform"><input id="pq" placeholder="Code ami (PP-XXXX-XXXX) ou pseudo" value="${esc(st.pq)}" autocomplete="off"><button class="big" type="submit">Chercher</button></form>
+        <table><tr><th>Joueur</th><th>Rôle</th><th>État</th><th>Inscrit le</th><th></th></tr>${st.players.map((p) => { const self = p.id === me.id; const prot = p.role === 'owner' || (p.role === 'admin' && !isOwner);
+        return `<tr><td><b>${esc(p.username)}</b>${self ? ' (toi)' : ''}<br><span class="note">${esc(p.friend_code)}</span></td><td>${roleTag(p.role)}</td><td>${p.suspended ? '<span class="tag red">suspendu</span>' : '<span class="tag green">actif</span>'}</td>
+        <td>${new Date(p.created_at).toLocaleDateString('fr-FR')}</td><td>${self ? '' : `${prot ? '' : `<button data-ban="${p.id}" data-to="${p.suspended ? 0 : 1}" class="${p.suspended ? '' : 'danger'}">${p.suspended ? 'Réactiver' : 'Suspendre'}</button> `}${p.role === 'owner' ? '' : `<button data-resetname="${p.id}">Réinitialiser le pseudo</button> `}${isOwner && p.role !== 'owner' ? `<button data-role="${p.id}" data-to="${p.role === 'admin' ? 'player' : 'admin'}">${p.role === 'admin' ? 'Retirer admin' : 'Rendre admin'}</button>` : ''}`}</td></tr>`; }).join('') || '<tr><td colspan="5" class="note">Aucun joueur.</td></tr>'}</table>
+        <div class="row2"><button data-a="pprev" ${st.ppage ? '' : 'disabled'}>‹ Précédents</button><button data-a="pnext" ${st.hasMore ? '' : 'disabled'}>Suivants ›</button></div>
+        <p class="note">Les pseudos peuvent se ressembler : le code ami identifie sans ambiguïté. ${isOwner ? 'Seul le propriétaire (toi) nomme ou retire les admins.' : 'Seul le propriétaire peut nommer ou retirer un admin.'} Suspendre un compte l'empêche de se connecter et met fin à ses parties en cours.</p>`;
     }
+    function logTab() {
+      return `<table><tr><th>Date</th><th>Qui</th><th>Action</th><th>Sur</th></tr>${st.log.map((l) => `<tr><td class="note">${new Date(l.created_at).toLocaleString('fr-FR')}</td><td>${esc(l.actor_name)}</td><td>${esc(l.action)}${l.details && Object.keys(l.details).length ? `<br><span class="note">${esc(JSON.stringify(l.details))}</span>` : ''}</td><td>${esc(l.target_name)}</td></tr>`).join('') || '<tr><td colspan="4" class="note">Rien pour l\'instant.</td></tr>'}</table><p class="note">Les 100 dernières actions d'administration.</p>`;
+    }
+    async function loadPlayers() { const r = await S.callMatch({ op: 'admin_players', q: st.pq, page: st.ppage }); if (r.ok) { st.players = r.players || []; st.hasMore = !!r.has_more; } else say(r.error || 'Chargement impossible.', false); render(); }
+    async function loadLog() { const { data, error } = await S.client.from('admin_log').select('*').order('created_at', { ascending: false }).limit(100); if (error) say(error.message, false); else st.log = data || []; render(); }
     function seriesTab() {
       const e = st.editSeries;
       const form = e ? `<form class="panel" id="seriesform"><h2>${e.isNew ? 'Nouvelle série' : 'Modifier ' + esc(e.name)}</h2>
@@ -116,17 +125,19 @@
         <h2>Deck des joueurs</h2><div class="row2">${f('SIZE', 'Cartes dans le deck', dk.SIZE, 'min="1"')}${f('MIN_egg', 'Minimum oeufs', dk.MIN.egg)}${f('MIN_chick', 'Minimum poussins', dk.MIN.chick)}${f('MIN_hen', 'Minimum poules', dk.MIN.hen)}${f('MIN_factory', 'Minimum usines', dk.MIN.factory)}${f('MIN_GRAY_FACTORY', 'Minimum usines grises', dk.MIN_GRAY_FACTORY)}</div>
         <div class="row2">${Object.keys(RARITY).filter((k) => k !== 'classique').map((k) => f('CAP_' + k, 'Maximum ' + RARITY[k], dk.CAPS[k])).join('')}</div>
         <div class="row2">${['classique', 'rare', 'or', 'speciale'].map((k) => f('OBJ_' + k, 'Objets ' + RARITY[k].toLowerCase() + 's par deck', dk.OBJECT_CAPS[k])).join('')}</div>
-        <h2>Nuggets et boosters</h2><div class="row2">${f('BOOSTER_PRICE', 'Prix du booster (nuggets)', ec.BOOSTER_PRICE, 'min="1"')}${f('SPECIAL_PCT', 'Chance de carte spéciale (%)', Math.round(ec.SPECIAL_CHANCE * 100), 'min="0" max="100"')}${f('DAILY_CAP', 'Plafond de nuggets gagnés par jour', ec.DAILY_CAP, 'min="0"')}</div>
+        <h2>Nuggets et boosters</h2><div class="row2">${f('BOOSTER_PRICE', 'Prix du booster (nuggets)', ec.BOOSTER_PRICE, 'min="1"')}${f('SPECIAL_PCT', 'Chance de carte spéciale (%)', Math.round(ec.SPECIAL_CHANCE * 100), 'min="0" max="100"')}${f('DAILY_CAP', 'Nuggets 🍗 par jour qui vont dans la réserve (le reste compte pour le classement)', ec.DAILY_CAP, 'min="0"')}</div>
+        <h2>Plumes d'or 🪶</h2><div class="row2">${f('PL_WIN', 'Plumes par victoire', ec.PLUMES.PER_WIN, 'min="0" max="10"')}${f('PL_CAP', 'Maximum de plumes par jour', ec.PLUMES.DAILY_CAP, 'min="0" max="50"')}${f('PL_TURNS', 'Tours minimum pour gagner une plume', ec.PLUMES.MIN_TURNS, 'min="0"')}</div>
         <div class="row2">${Object.keys(RARITY).map((k) => f('REC_' + k, 'Recyclage ' + RARITY[k], ec.RECYCLE[k])).join('')}</div>
         <h2>Boutique</h2><div class="row2">${Object.keys(RARITY).map((k) => f('SHOP_' + k, 'Prix carte ' + RARITY[k], ec.SHOP[k])).join('')}</div>
+        <div class="row2">${Object.keys(RARITY).map((k) => f('SHOPPL_' + k, 'Plumes carte ' + RARITY[k], ec.SHOP_PLUMES[k], 'min="0" max="1000"')).join('')}</div>
         <div class="row2">${f('DAILY_CLASSIQUE', 'Cartes classiques du jour', ec.SHOP.DAILY_CLASSIQUE)}${f('DAILY_RARE', 'Cartes rares du jour', ec.SHOP.DAILY_RARE)}${f('DAILY_LIMIT', 'Achats max par carte du jour', ec.SHOP.DAILY_LIMIT, 'min="1"')}</div>
         <button class="big" type="submit" style="margin-top:8px">Enregistrer</button><p class="note">Les règles de partie s'appliquent aux nouvelles parties. Les règles de deck s'appliquent à l'enregistrement et au lancement d'une partie.</p></form>`;
     }
     function render() {
-      const T = { cards: 'Cartes', cols: 'Collections', series: 'Séries', shop: 'Boutique', reports: `Signalements${st.reports.filter((r) => r.status === 'open').length ? ' (' + st.reports.filter((r) => r.status === 'open').length + ')' : ''}`, players: 'Joueurs', rules: 'Règles' };
+      const T = { cards: 'Cartes', cols: 'Collections', series: 'Séries', shop: 'Boutique', log: 'Journal', reports: `Signalements${st.reports.filter((r) => r.status === 'open').length ? ' (' + st.reports.filter((r) => r.status === 'open').length + ')' : ''}`, players: 'Joueurs', rules: 'Règles' };
       root.innerHTML = `<div class="page wide"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Administration</h1>
-        <div class="tabs">${Object.entries(T).map(([k, n]) => `<button data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${n}</button>`).join('')}</div>
-        <p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>${{ cards: cardsTab, cols: colsTab, series: seriesTab, shop: shopTab, reports: reportsTab, players: playersTab, rules: rulesTab }[st.tab]()}</div>`;
+        <div class="tabs scroll">${Object.entries(T).map(([k, n]) => `<button data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${n}</button>`).join('')}</div>
+        <p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>${{ cards: cardsTab, cols: colsTab, series: seriesTab, shop: shopTab, reports: reportsTab, players: playersTab, log: logTab, rules: rulesTab }[st.tab]().replace(/<table>/g, '<div class="tablewrap"><table>').replace(/<\/table>/g, '</table></div>')}</div>`;
     }
     async function loadShop() { const r = await S.callMatch({ op: 'admin_offers' }); if (r.ok) st.offers = r.offers; else say(r.error || 'Chargement impossible.', false); render(); }
     async function loadReports() { const r = await S.callMatch({ op: 'admin_reports' }); if (r.ok) st.reports = r.reports; else say(r.error || 'Chargement impossible.', false); render(); }
@@ -138,15 +149,18 @@
     root.onclick = async (e) => {
       const t = e.target.closest('button'); if (!t) return;
       const d = t.dataset;
-      if (d.tab) { st.tab = d.tab; st.msg = ''; render(); if (d.tab === 'shop') loadShop(); if (d.tab === 'reports') loadReports(); }
+      if (d.tab) { st.tab = d.tab; st.msg = ''; render(); if (d.tab === 'shop') loadShop(); if (d.tab === 'reports') loadReports(); if (d.tab === 'players') loadPlayers(); if (d.tab === 'log') loadLog(); }
+      else if (d.a === 'pprev') { st.ppage = Math.max(0, st.ppage - 1); await loadPlayers(); }
+      else if (d.a === 'pnext') { st.ppage++; await loadPlayers(); }
+      else if (d.resetname) { if (!(await C('Réinitialiser le pseudo de ce joueur ? (il pourra le rechanger tout de suite)', { ok: 'Réinitialiser' }))) return; const r = await S.callMatch({ op: 'reset_username', user_id: d.resetname }); say(r.ok ? `Pseudo remplacé par ${r.username}.` : r.error, !!r.ok); await loadPlayers(); }
       else if (d.a === 'newseries') { st.editSeries = { isNew: true, name: '', multiplier: 3, description: '' }; render(); }
       else if (d.a === 'cancelseries') { st.editSeries = null; render(); }
       else if (d.editseries) { st.editSeries = { ...st.series.find((x) => x.id === d.editseries) }; render(); }
-      else if (d.delseries) { if (!confirm('Supprimer cette série ?')) return; await run(() => S.client.from('series').delete().eq('id', d.delseries), 'Série supprimée.'); }
+      else if (d.delseries) { if (!(await C('Supprimer cette série ?', { ok: 'Supprimer', danger: true }))) return; await run(() => S.client.from('series').delete().eq('id', d.delseries), 'Série supprimée.'); }
       else if (d.a === 'newoffer') { st.editOffer = { kind: 'card', title: '', description: '', price: 50, active: true }; render(); }
       else if (d.a === 'canceloffer') { st.editOffer = null; render(); }
       else if (d.editoffer) { st.editOffer = { ...st.offers.find((o) => String(o.id) === d.editoffer) }; render(); }
-      else if (d.deloffer) { if (!confirm('Supprimer cette offre ?')) return; const r = await S.callMatch({ op: 'admin_offers', action: 'delete', id: +d.deloffer }); say(r.ok ? 'Offre supprimée.' : r.error, !!r.ok); await loadShop(); }
+      else if (d.deloffer) { if (!(await C('Supprimer cette offre ?', { ok: 'Supprimer', danger: true }))) return; const r = await S.callMatch({ op: 'admin_offers', action: 'delete', id: +d.deloffer }); say(r.ok ? 'Offre supprimée.' : r.error, !!r.ok); await loadShop(); }
       else if (d.resolve) { const r = await S.callMatch({ op: 'admin_reports', action: 'resolve', id: +d.resolve }); say(r.ok ? 'Signalement traité.' : r.error, !!r.ok); await loadReports(); }
       else if (d.a === 'back') onBack();
       else if (d.a === 'newcard') { st.editCard = { isNew: true, name: '', kind: 'egg', text: '', gold: false, spy: false, epic: false, rarity: 'classique' }; render(); }
@@ -160,22 +174,25 @@
       else if (d.a === 'addcard') { const id = root.querySelector('#addcard').value; await run(() => S.client.from('collection_cards').insert({ collection_id: st.openCol, card_id: id, copies: 1 }), 'Carte ajoutée.'); }
       else if (d.a === 'savecol') {
         const upd = [...root.querySelectorAll('[data-copies]')].map((i) => ({ collection_id: st.openCol, card_id: i.dataset.copies, copies: Math.max(0, +i.value || 0) }));
-        await run(() => S.client.from('collection_cards').upsert(upd), 'Collection enregistrée.');
+        const open = st.cols.find((c) => c.id === st.openCol); const price = {};
+        if (open && !open.is_base) { const pn = root.querySelector('#colpn').value; price.price_nuggets = pn === '' ? null : Math.max(0, Math.round(+pn)); price.price_plumes = Math.max(0, Math.round(+root.querySelector('#colpp').value || 0)); }
+        await run(async () => { const r1 = await S.client.from('collection_cards').upsert(upd); if (r1.error) return r1; return Object.keys(price).length ? S.client.from('collections').update(price).eq('id', st.openCol) : r1; }, 'Collection enregistrée.');
       }
       else if (d.ban) {
-        if (!confirm(d.to === '1' ? 'Suspendre ce compte ?' : 'Réactiver ce compte ?')) return;
-        await run(() => S.callMatch({ op: 'ban', user_id: d.ban, banned: d.to === '1' }), d.to === '1' ? 'Compte suspendu.' : 'Compte réactivé.');
+        if (!(await C(d.to === '1' ? 'Suspendre ce compte ?' : 'Réactiver ce compte ?'))) return;
+        const rb = await S.callMatch({ op: 'ban', user_id: d.ban, banned: d.to === '1' }); say(rb.ok ? (d.to === '1' ? 'Compte suspendu.' : 'Compte réactivé.') : rb.error, !!rb.ok); if (st.tab === 'players') await loadPlayers(); else await loadReports();
       }
-      else if (d.role) { if (!confirm(d.to === 'admin' ? 'Donner les droits administrateur à ce compte ?' : 'Retirer les droits administrateur ?')) return; await run(() => S.client.from('profiles').update({ role: d.to }).eq('id', d.role), 'Rôle modifié.'); }
+      else if (d.role) { if (!(await C(d.to === 'admin' ? 'Donner les droits administrateur à ce compte ?' : 'Retirer les droits administrateur ?'))) return; const rr = await S.callMatch({ op: 'set_role', user_id: d.role, role: d.to }); say(rr.ok ? 'Rôle modifié.' : rr.error, !!rr.ok); await loadPlayers(); }
     };
     root.onsubmit = async (e) => {
       e.preventDefault(); const f = e.target; const fd = new FormData(f);
+      if (f.id === 'pform') { st.pq = root.querySelector('#pq').value.trim(); st.ppage = 0; return loadPlayers(); }
       if (f.id === 'offerform') {
         const n = (k) => (fd.get(k) === '' || fd.get(k) == null ? null : +fd.get(k));
         const bundle = { cards: {}, boosters: n('bundle_boosters') || 0 };
         for (const part of String(fd.get('bundle_cards') || '').split(',').map((x) => x.trim()).filter(Boolean)) { const [id, q] = part.split(':').map((x) => x.trim()); bundle.cards[id] = q === undefined ? 1 : +q; }
         const iso = (k) => (fd.get(k) ? new Date(fd.get(k)).toISOString() : null);
-        const offer = { id: st.editOffer.id, kind: fd.get('kind'), title: fd.get('title'), description: fd.get('description'), card_id: fd.get('card_id') || null, bundle, price: n('price'), original_price: n('original_price'), limit_per_user: n('limit_per_user'), starts_at: iso('starts_at'), ends_at: iso('ends_at'), active: fd.has('active') };
+        const offer = { id: st.editOffer.id, kind: fd.get('kind'), title: fd.get('title'), description: fd.get('description'), card_id: fd.get('card_id') || null, bundle, price: n('price'), price_plumes: n('price_plumes') || 0, original_price: n('original_price'), limit_per_user: n('limit_per_user'), starts_at: iso('starts_at'), ends_at: iso('ends_at'), active: fd.has('active') };
         const r = await S.callMatch({ op: 'admin_offers', action: 'save', offer });
         if (r.ok) { st.editOffer = null; say('Offre enregistrée.'); } else say(r.error || 'Enregistrement impossible.', false);
         return loadShop();
@@ -207,9 +224,11 @@
         const deck = { SIZE: g('SIZE', 1), MIN: { egg: g('MIN_egg'), chick: g('MIN_chick'), hen: g('MIN_hen'), factory: g('MIN_factory') }, MIN_GRAY_FACTORY: g('MIN_GRAY_FACTORY'), CAPS: {}, OBJECT_CAPS: {} };
         ['classique', 'rare', 'or', 'speciale'].forEach((k) => { deck.OBJECT_CAPS[k] = g('OBJ_' + k); });
         Object.keys(RARITY).filter((k) => k !== 'classique').forEach((k) => { deck.CAPS[k] = g('CAP_' + k); });
-        const econ = { BOOSTER_PRICE: g('BOOSTER_PRICE', 1), SPECIAL_CHANCE: Math.min(100, g('SPECIAL_PCT')) / 100, DAILY_CAP: g('DAILY_CAP'), RECYCLE: {}, SHOP: { DAILY_CLASSIQUE: g('DAILY_CLASSIQUE'), DAILY_RARE: g('DAILY_RARE'), DAILY_LIMIT: g('DAILY_LIMIT', 1) } };
-        Object.keys(RARITY).forEach((k) => { econ.RECYCLE[k] = g('REC_' + k); econ.SHOP[k] = g('SHOP_' + k); });
-        await run(() => S.client.from('settings').upsert([{ key: 'rules', value: rules }, { key: 'deck', value: deck }, { key: 'economy', value: econ }]), 'Réglages enregistrés.');
+        const econ = { BOOSTER_PRICE: g('BOOSTER_PRICE', 1), SPECIAL_CHANCE: Math.min(100, g('SPECIAL_PCT')) / 100, DAILY_CAP: g('DAILY_CAP'), PLUMES: { PER_WIN: g('PL_WIN'), DAILY_CAP: g('PL_CAP'), MIN_TURNS: g('PL_TURNS') }, SHOP_PLUMES: {}, RECYCLE: {}, SHOP: { DAILY_CLASSIQUE: g('DAILY_CLASSIQUE'), DAILY_RARE: g('DAILY_RARE'), DAILY_LIMIT: g('DAILY_LIMIT', 1) } };
+        Object.keys(RARITY).forEach((k) => { econ.RECYCLE[k] = g('REC_' + k); econ.SHOP[k] = g('SHOP_' + k); econ.SHOP_PLUMES[k] = g('SHOPPL_' + k); });
+        let r = await S.callMatch({ op: 'admin_rules', rules, deck, economy: econ });
+        if (!r.ok && r.needs_confirm) { if (!(await C(`${r.invalid} deck(s) de joueurs deviendraient invalides avec ces règles (ils ne pourraient plus jouer en ligne avant de les corriger).\nEnregistrer quand même ?`, { ok: 'Enregistrer', danger: true }))) return; r = await S.callMatch({ op: 'admin_rules', rules, deck, economy: econ, confirm: true }); }
+        say(r.ok ? 'Réglages enregistrés.' : r.error, !!r.ok); if (r.ok) onRulesChanged && onRulesChanged(); await load();
       }
     };
     load();

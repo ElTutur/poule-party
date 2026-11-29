@@ -5,14 +5,15 @@
 
   // Session en ligne : même interface que la session locale, mais chaque coup passe par le serveur.
   function OnlineSession(matchId, userId, firstView) {
-    let v = firstView || null, chan = null, timer = null;
+    let v = firstView || null, chan = null, timer = null, sig = firstView ? JSON.stringify(firstView) : '';
+    const take = (nv) => { const k = JSON.stringify(nv); if (k === sig) return false; sig = k; v = nv; s.onChange && s.onChange(); return true; };   // on ne redessine que si la partie a changé
     const s = {
       local: false, onChange: null,
       names: () => (v && v.names) || ['Joueur 1', 'Joueur 2'],
       view: () => v,
       async send(action) {
         const r = await S.callMatch({ op: 'move', match_id: matchId, action });
-        if (r.ok && r.view) { v = r.view; s.onChange && s.onChange(); }
+        if (r.ok && r.view) take(r.view);
         return r;
       },
       play: (uid, slot) => s.send({ type: 'play', uid, slot }),
@@ -21,15 +22,15 @@
       end: () => s.send({ type: 'end' }),
       ack: () => s.send({ type: 'ack' }),
       async resign() { return S.callMatch({ op: 'resign', match_id: matchId }); },
-      async claimTimeout() { const r = await S.callMatch({ op: 'claim_timeout', match_id: matchId }); if (r.ok && r.view) { v = r.view; s.onChange && s.onChange(); } return r; },
+      async claimTimeout() { const r = await S.callMatch({ op: 'claim_timeout', match_id: matchId }); if (r.ok && r.view) take(r.view); return r; },
       async refresh() {
         const { data } = await S.client.from('match_views').select('view').eq('match_id', matchId).eq('user_id', userId).maybeSingle();
-        if (data && data.view) { v = data.view; s.onChange && s.onChange(); }
+        if (data && data.view) take(data.view);
       },
       start() {
         chan = S.client.channel('mv-' + matchId).on('postgres_changes', { event: '*', schema: 'public', table: 'match_views', filter: 'match_id=eq.' + matchId },
-          (p) => { if (p.new && p.new.user_id === userId) { v = p.new.view; s.onChange && s.onChange(); } }).subscribe();
-        timer = setInterval(() => s.refresh(), 4000); // filet de sécurité si le temps réel se coupe
+          (p) => { if (p.new && p.new.user_id === userId) take(p.new.view); }).subscribe();
+        timer = setInterval(() => s.refresh(), 5000); // filet de sécurité si le temps réel se coupe
         return s.refresh();
       },
       stop() { if (chan) S.client.removeChannel(chan); clearInterval(timer); },

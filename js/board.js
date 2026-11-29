@@ -11,9 +11,12 @@
     opts = opts || {};
     const ui = { selected: null, discardMode: false, log: false, rules: false, info: null };
     let busy = false, toastTimer = null, drag = null;
+    const ac = new AbortController(); const sig = { signal: ac.signal };   // tous les écouteurs partent avec la partie (sinon ils s'empilent à chaque partie)
+    const snd = (n) => { try { window.PPAudio && window.PPAudio.sfx(n); } catch (e) { /* le son ne doit jamais gêner le jeu */ } };
+    let freshSlots = new Set();
 
     const view = () => session.view();
-    const rewardLine = (v) => !v.reward ? '' : v.reward.timeout ? '<p class="note">Temps écoulé : pas de nuggets pour cette partie.</p>' : v.reward.resigned ? '<p class="note">Tu as abandonné : pas de nuggets pour cette partie.</p>' : `<p><b>+${v.reward.gain} 🪙</b> ajoutés à ta réserve${v.reward.capped ? ' (plafond du jour atteint)' : ''}.</p>`;
+    const rewardLine = (v) => !v.reward ? '' : v.reward.timeout ? '<p class="note">Temps écoulé : pas de nuggets pour cette partie.</p>' : v.reward.resigned ? '<p class="note">Tu as abandonné : pas de nuggets pour cette partie.</p>' : `<p><b>+${v.reward.gain} 🍗</b> ajoutés à ta réserve${v.reward.overflow > 0 ? `<br><span class="note">+${v.reward.overflow} 🍗 de plus comptent pour ton score et le classement (plafond de la réserve du jour atteint).</span>` : ''}</p>${v.reward.plume ? `<p><b>+${v.reward.plume} 🪶</b> plume d'or pour ta victoire !</p>` : v.reward.plume_capped ? '<p class="note">Plafond de plumes d\'or du jour atteint.</p>' : ''}`;
     // Chrono (parties chronométrées) : temps restant du joueur i, d'après l'heure du serveur.
     const fmt = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
     const skewOf = (v) => { if (v.clock && v.clock.now !== ui.clkNow) { ui.clkNow = v.clock.now; ui.skew = Date.parse(v.clock.now) - Date.now(); ui.claimed = false; } return ui.skew || 0; };
@@ -25,12 +28,14 @@
     }, 500);
     const canAct = (v) => !v.passing && v.winner === null && v.turn === v.me && !busy;
 
+    const sigOf = (sl) => [sl.egg, sl.chick, sl.hen].map((c) => (c ? c.uid || c.id : '')).join('|');
     function slotHtml(v, pi, i, mine, targets) {
       const sl = v.players[pi].slots[i];
       const layers = [sl.egg, sl.chick, sl.hen].filter(Boolean);
       const gold = G.isChainGold(sl) || G.isHenGold(sl);
       const isTarget = mine && targets.slots.includes(i);
-      const stack = layers.map((c, k) => `<div class="layer" data-id="${c.id}" style="left:calc(var(--cw)*${(k * 0.17).toFixed(2)});top:calc(var(--cw)*${(k * 0.14).toFixed(2)});z-index:${k}"><img src="${imgOf(c.id)}" alt="" draggable="false"></div>`).join('');
+      const fresh = pi !== v.me && freshSlots.has(i) ? ' fresh' : '';
+      const stack = layers.map((c, k) => `<div class="layer${k === layers.length - 1 ? fresh : ''}" data-id="${c.id}" style="left:calc(var(--cw)*${(k * 0.17).toFixed(2)});top:calc(var(--cw)*${(k * 0.14).toFixed(2)});z-index:${k}"><img src="${imgOf(c.id)}" alt="" draggable="false"></div>`).join('');
       const canCol = mine && canAct(v) && G.canCollect(v, pi, i);
       return `<div class="slotbox"><div class="slot ${isTarget ? 'target' : ''} ${gold ? 'gold' : ''}" data-slot="${i}" data-owner="${pi}">${stack}
         ${canCol ? `<button class="collect" data-collect="${i}">Cuire +${G.collectValue(v, pi, i)}</button>` : ''}</div>
@@ -51,7 +56,15 @@
 
     function render() {
       const v = view(); if (v.rules) G.setRules(v.rules);
-      const me = v.me, op = 1 - me; const names = session.names ? session.names() : ['Joueur 1', 'Joueur 2'];
+      const me = v.me, op = 1 - me;
+      // ce que l'adversaire vient de poser (mis en évidence) + sons / vibration aux changements de tour et à la fin
+      const opSigs = v.players[op].slots.map(sigOf); freshSlots = new Set();
+      if (ui.prevOp && ui.prevOp.length === opSigs.length) opSigs.forEach((s, i) => { if (s !== ui.prevOp[i] && s.replace(/\|/g, '')) freshSlots.add(i); });
+      ui.prevOp = opSigs;
+      if (freshSlots.size && !session.local) snd('oppPlay');
+      if (!session.local && v.winner === null && !v.passing && ui.lastTurn !== undefined && ui.lastTurn !== v.me && v.turn === v.me) { snd('turn'); try { navigator.vibrate && navigator.vibrate(60); } catch (e) { /* rien */ } }
+      ui.lastTurn = v.turn;
+      if (v.winner !== null && !ui.ended) { ui.ended = true; snd(session.local || v.winner === v.me ? 'win' : 'lose'); } const names = session.names ? session.names() : ['Joueur 1', 'Joueur 2'];
       const mineTurn = canAct(v);
       const hand = v.players[me].hand;
       const sel = ui.selected ? hand.find((c) => c.uid === ui.selected) : null;
@@ -118,10 +131,10 @@
       let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; document.body.appendChild(t); }
       t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
     }
-    async function act(fn) {
+    async function act(fn, sound) {
       if (busy) return; busy = true; render();
-      try { const r = await fn(); if (r && r.ok === false) toast(r.error || 'Action impossible'); else { ui.selected = null; ui.discardMode = false; ui.info = null; } }
-      catch (e) { toast(e.message || 'Erreur'); }
+      try { const r = await fn(); if (r && r.ok === false) { snd('error'); toast(r.error || 'Action impossible'); } else { if (sound) snd(sound); ui.selected = null; ui.discardMode = false; ui.info = null; } }
+      catch (e) { snd('error'); toast(e.message || 'Erreur'); }
       busy = false; render();
     }
 
@@ -140,8 +153,8 @@
         else if (a === 'rules') { ui.rules = true; render(); }
         else if (a === 'closeoverlay') { ui.log = ui.rules = false; ui.card = null; render(); }
         else if (a === 'discard') { ui.discardMode = !ui.discardMode; ui.selected = null; render(); }
-        else if (a === 'end') act(() => session.end());
-        else if (a === 'play' && ui.selected) act(() => session.play(ui.selected, 0));
+        else if (a === 'end') act(() => session.end(), 'click');
+        else if (a === 'play' && ui.selected) act(() => session.play(ui.selected, 0), 'play');
         return;
       }
       if (ui.inspect) { const t = e.target.closest('[data-id]'); if (t && !t.classList.contains('back')) { ui.card = t.dataset.id; ui.inspect = false; render(); } return; }
@@ -149,20 +162,20 @@
       if (lay && !ui.selected) { ui.card = lay.dataset.id; render(); return; }
       if (!canAct(v)) return;
       const col = e.target.closest('[data-collect]');
-      if (col) { act(() => session.collect(+col.dataset.collect)); return; }
+      if (col) { act(() => session.collect(+col.dataset.collect), 'cook'); return; }
       const handCard = e.target.closest('.hand .card:not(.back)');
-      if (handCard && ui.discardMode) { act(() => session.discard(+handCard.dataset.uid)); return; }
+      if (handCard && ui.discardMode) { act(() => session.discard(+handCard.dataset.uid), 'discard'); return; }
       const slot = e.target.closest('.slot[data-slot]');
-      if (slot && +slot.dataset.owner === v.me && ui.selected) { act(() => session.play(ui.selected, +slot.dataset.slot)); return; }
+      if (slot && +slot.dataset.owner === v.me && ui.selected) { act(() => session.play(ui.selected, +slot.dataset.slot), 'play'); return; }
       const fac = e.target.closest('.slot.factory');
-      if (fac && +fac.dataset.owner === v.me && ui.selected) { act(() => session.play(ui.selected, 0)); return; }
+      if (fac && +fac.dataset.owner === v.me && ui.selected) { act(() => session.play(ui.selected, 0), 'play'); return; }
       const layer = e.target.closest('.layer');
       if (layer && !ui.selected) { ui.info = layer.dataset.id; render(); }
-    });
+    }, sig);
     root.addEventListener('mouseover', (e) => {
       const el = e.target.closest('[data-id]'); const box = $('.info', root);
       if (el && box && !drag) { const d = G.def({ id: el.dataset.id }); if (d) box.innerHTML = `<b>${esc(d.name)}</b> · ${esc(d.text)}`; }
-    });
+    }, sig);
 
     // ---------- glisser-déposer (souris et doigt) ----------
     root.addEventListener('pointerdown', (e) => {
@@ -195,18 +208,18 @@
         ghost.remove(); drag = null;
         const under = document.elementFromPoint(ev.clientX, ev.clientY); const z = under || document.body;
         const slot = z.closest('.slot[data-slot]'); const fac = z.closest('.slot.factory'); const disc = z.closest('.pile-discard'); const mineBoard = z.closest('.board.mine');
-        if (disc) act(() => session.discard(uid));
-        else if (slot && +slot.dataset.owner === v.me) act(() => session.play(uid, +slot.dataset.slot));
-        else if (fac && +fac.dataset.owner === v.me) act(() => session.play(uid, 0));
-        else if (mineBoard && ['instant', 'ble', 'factory'].includes(kind)) act(() => session.play(uid, 0));
+        if (disc) act(() => session.discard(uid), 'discard');
+        else if (slot && +slot.dataset.owner === v.me) act(() => session.play(uid, +slot.dataset.slot), 'play');
+        else if (fac && +fac.dataset.owner === v.me) act(() => session.play(uid, 0), 'play');
+        else if (mineBoard && ['instant', 'ble', 'factory'].includes(kind)) act(() => session.play(uid, 0), 'play');
         else { ui.selected = uid; render(); }
       };
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up, { once: true }); window.addEventListener('pointercancel', up, { once: true });
-    });
+    }, sig);
 
     session.onChange = render;
     render();
-    return { render, destroy() { clearInterval(clockTimer); root.innerHTML = ''; session.onChange = null; } };
+    return { render, destroy() { ac.abort(); clearInterval(clockTimer); clearTimeout(toastTimer); root.innerHTML = ''; session.onChange = null; } };
   }
   window.PPBoard = { mount, imgOf };
 })();

@@ -1,4 +1,4 @@
-// Boutique : cartes du jour, carte spéciale de la semaine, offres (promos, lots, événements). Tout se paie en nuggets.
+// Boutique : cartes du jour, carte spéciale de la semaine, offres (promos, lots, événements). Tout se paie en nuggets 🍗 ; les articles rares demandent aussi des plumes d'or 🪶.
 (function () {
   const S = window.PPSupa, D = window.PPDecks;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -20,22 +20,22 @@
     }
     const nowMs = () => Date.now() + st.skew;
     function tile(o) {
-      const c = st.cards[o.card_id]; const used = o.limit != null && o.bought >= o.limit; const can = !used && st.d.nuggets >= o.price;
+      const c = st.cards[o.card_id]; const used = o.limit != null && o.bought >= o.limit; const pl = o.price_plumes | 0; const can = !used && st.d.nuggets >= o.price && (st.d.plumes | 0) >= pl;
       const promo = o.original_price && o.original_price > o.price;
       const pic = o.kind === 'card' && c ? `<img src="${esc(imgOf(c))}" alt="${esc(c.name)}">` : `<div class="gift">🎁</div>`;
       const contents = o.kind === 'bundle' ? `<p class="note">${Object.entries(o.bundle.cards || {}).map(([id, n]) => `${n} × ${esc((st.cards[id] || { name: id }).name)}`).concat(o.bundle.boosters ? [`${o.bundle.boosters} booster${o.bundle.boosters > 1 ? 's' : ''} offert${o.bundle.boosters > 1 ? 's' : ''}`] : []).join(', ')}</p>` : (c && c.text ? `<p class="note">${esc(c.text)}</p>` : '');
-      const label = st.confirm === o.key ? 'Confirmer ?' : used ? 'Déjà acheté' : `${promo ? `<s>${o.original_price}</s> ` : ''}${o.price} 🪙`;
+      const label = st.confirm === o.key ? 'Confirmer ?' : used ? 'Déjà acheté' : `${promo ? `<s>${o.original_price}</s> ` : ''}${[o.price > 0 || !pl ? `${o.price} 🍗` : '', pl ? `${pl} 🪶` : ''].filter(Boolean).join(' + ')}`;
       return `<div class="offer ${promo ? 'promo' : ''}">${promo ? `<span class="badge">-${Math.round((100 * (o.original_price - o.price)) / o.original_price)}%</span>` : ''}${pic}
         <div class="odesc"><b>${esc(o.title)}</b> ${tagOf(o.rarity)}${o.description ? `<p class="note">${esc(o.description)}</p>` : ''}${contents}
         ${o.limit != null ? `<p class="note">${o.bought} / ${o.limit} acheté${o.limit > 1 ? 's' : ''}${o.ends_at ? ` · encore ${left(o.ends_at, nowMs())}` : ''}</p>` : (o.ends_at ? `<p class="note">Encore ${left(o.ends_at, nowMs())}</p>` : '')}
-        <button class="${st.confirm === o.key ? 'big' : ''}" data-buy="${esc(o.key)}" ${used || !can || st.busy ? 'disabled' : ''}>${label}</button>${!used && !can ? '<p class="note err">Pas assez de nuggets.</p>' : ''}</div></div>`;
+        <button class="${st.confirm === o.key ? 'big' : ''}" data-buy="${esc(o.key)}" ${used || !can || st.busy ? 'disabled' : ''}>${label}</button>${!used && !can ? `<p class="note err">${st.d.nuggets < o.price ? 'Pas assez de nuggets.' : "Pas assez de plumes d'or."}</p>` : ''}</div></div>`;
     }
     function render() {
       const d = st.d;
       if (!d) { root.innerHTML = `<div class="page"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Boutique</h1><p class="${st.ok ? 'note' : 'err'}">${esc(st.msg || 'Chargement…')}</p></div>`; return; }
       const sec = (title, sub, list) => (list.length ? `<h2>${title}</h2>${sub ? `<p class="note">${sub}</p>` : ''}<div class="offers">${list.map(tile).join('')}</div>` : '');
       root.innerHTML = `<div class="page wide"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Boutique</h1>
-        <div class="panel row2"><span>🪙 <b>${d.nuggets}</b> nuggets</span><button data-a="boosters">Acheter des boosters</button></div>
+        <div class="panel row2"><span>🍗 <b>${d.nuggets}</b> · 🪶 <b>${d.plumes | 0}</b></span><button data-a="boosters">Acheter des boosters</button></div>
         <p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>
         ${sec('Offres spéciales', 'Promotions, lots et cartes d\'événement : pour une durée limitée.', d.offers)}
         ${sec('Cartes du jour', `Nouvelle sélection dans ${left(d.daily.ends_at, nowMs())}.`, d.daily.offers)}
