@@ -346,3 +346,10 @@ body:has(.game) .sound-btn { display: none; }   /* en partie, le bouton son est 
 .deckbar button, .deckbar button.big { margin: 0; padding: 8px 12px; font-size: .95rem; flex: 0 0 auto; }
 .deckbar .dstate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width:420px) { .deckbar { gap: 6px; padding: 6px; } .deckbar button, .deckbar button.big { padding: 8px 9px; font-size: .85rem; } .deckbar .dstate { flex: 1 1 0; } }
+@media (max-width:520px) {
+  .deckbar { display: grid; grid-template-columns: auto 1fr; gap: 6px; }
+  .deckbar .dstate { flex: none; min-width: 0; }
+  .deckbar button, .deckbar button.big { min-width: 0; width: 100%; padding: 8px 4px; font-size: .9rem; white-space: nowrap; }
+  .deckbar button[data-a="resetdeck"] { grid-column: 1 / 2; width: auto; padding: 8px 14px; }
+  .deckbar button[data-a="savedeck"] { grid-column: 2 / 3; }
+}
