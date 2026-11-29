@@ -28,7 +28,7 @@
   // Demandes d'amis, invitations reçues, préférences (tutoriel vu ?). Interrogé toutes les quelques secondes.
   async function refreshInbox() {
     if (!state.profile) { state.inbox = { requests: 0, invites: [], prefs: null }; return; }
-    try { const r = await S.callMatch({ op: 'inbox' }); if (r && r.ok) state.inbox = { requests: r.requests | 0, invites: Array.isArray(r.invites) ? r.invites : [], prefs: r.prefs || null, live: r.live || null }; } catch (e) { /* hors ligne */ }
+    try { const r = await S.callMatch({ op: 'inbox' }); if (r && r.ok) state.inbox = { requests: r.requests | 0, boosters: r.boosters | 0, invites: Array.isArray(r.invites) ? r.invites : [], prefs: r.prefs || null, live: r.live || null }; } catch (e) { /* hors ligne */ }
     renderBanner();
   }
   // Temps réel : une nouvelle demande d'ami ou invitation met l'accueil à jour tout de suite ; le sondage lent ne sert que de filet de sécurité.
@@ -73,7 +73,7 @@
     const ico = (path, fill) => `<svg width="38" height="38" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
     const tile = (go, icon, label, badge) => `<button class="tile" data-go="${go}">${icon}${label}${badge ? `<span class="badge">${badge}</span>` : ''}</button>`;
     const tiles = !en ? '' : p
-      ? `<div class="tiles">${tile('collection', ico('<rect x="5" y="9" width="20" height="27" rx="3" fill="#ffd54a"/><rect x="14" y="4" width="20" height="27" rx="3" fill="#fff"/>'), 'Collection', p.free_boosters ? `${p.free_boosters} offert${p.free_boosters > 1 ? 's' : ''}` : '')}
+      ? `<div class="tiles">${tile('collection', ico('<rect x="5" y="9" width="20" height="27" rx="3" fill="#ffd54a"/><rect x="14" y="4" width="20" height="27" rx="3" fill="#fff"/>'), 'Collection', ib.boosters ? `${ib.boosters} booster${ib.boosters > 1 ? 's' : ''}` : '')}
         ${tile('shop', ico('<path d="M6 14h28l-2 20H8z" fill="#ffd54a"/><path d="M13 14a7 7 0 0114 0"/>'), 'Boutique')}
         ${tile('friends', ico('<circle cx="14" cy="14" r="5"/><circle cx="28" cy="16" r="4"/><path d="M4 33c1-8 17-8 18 0M22 33c1-6 13-6 14 0"/>'), 'Amis', social ? String(social) : '')}
         ${tile('ranking', ico('<path d="M10 34V20h6v14M17 34V8h6v26M24 34V16h6v18" fill="#ffd54a"/>'), 'Classement')}</div>
@@ -143,7 +143,7 @@
     await session.start();
   }
   function collection(tab) {
-    mountScreen(window.PPCollection.mount, { me: state.profile, tab, onBack: () => home(), onChanged: () => refreshProfile() });
+    mountScreen(window.PPCollection.mount, { me: state.profile, tab, onBack: () => home(), onChanged: () => refreshProfile(), onShop: () => shop() });
   }
   function shop() {
     mountScreen(window.PPShop.mount, { me: state.profile, onBack: () => home(), onChanged: () => refreshProfile(), onBoosters: () => collection('boosters') });

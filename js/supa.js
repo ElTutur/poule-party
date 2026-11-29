@@ -41,10 +41,10 @@
 
   // Tout ce qu'il faut pour l'écran Collection : cartes, cartes possédées, deck, collections de boosters, réglages, solde de nuggets.
   async function loadCollection(uid) {
-    const [cards, owned, deck, cols, links, st, prof, slots, ser] = await Promise.all([
+    const [cards, owned, deck, cols, links, st, prof, slots, ser, bst] = await Promise.all([
       client.from('cards').select('*'), client.from('player_cards').select('card_id, qty').eq('user_id', uid),
       client.from('player_decks').select('cards, slot').eq('user_id', uid).maybeSingle(), client.from('collections').select('*').order('created_at'),
-      client.from('collection_cards').select('*'), client.from('settings').select('*').in('key', ['deck', 'economy']), client.from('profiles').select('*').eq('id', uid).maybeSingle(), client.from('player_deck_slots').select('*').eq('user_id', uid), client.from('series').select('*').order('sort'),
+      client.from('collection_cards').select('*'), client.from('settings').select('*').in('key', ['deck', 'economy']), client.from('profiles').select('*').eq('id', uid).maybeSingle(), client.from('player_deck_slots').select('*').eq('user_id', uid), client.from('series').select('*').order('sort'), client.from('player_boosters').select('collection_id, qty').eq('user_id', uid),
     ]);
     const bad = [cards, owned, deck, cols, links, st, prof, slots].find((x) => x.error);
     if (bad) throw new Error(bad.error.message);
@@ -54,7 +54,7 @@
     const active = deck.data && deck.data.slot ? deck.data.slot : 1;
     const decks = [1, 2, 3, 4, 5].map((n) => { const row = (slots.data || []).find((r) => r.slot === n); return { slot: n, name: (row && row.name) || `Deck ${n}`, cards: row ? row.cards || {} : (n === active && deck.data ? deck.data.cards : {}) }; });
     return { cards: cards.data || [], owned: Object.fromEntries((owned.data || []).map((r) => [r.card_id, r.qty])), deck: deck.data ? deck.data.cards : {}, decks, active,
-      series: ser && !ser.error ? ser.data || [] : [], collections: cols.data || [], links: links.data || [], deckRules: D.rules(set.deck), economy: D.economy(set.economy), profile: prof.data };
+      series: ser && !ser.error ? ser.data || [] : [], boosters: Object.fromEntries(((bst && !bst.error && bst.data) || []).filter((r) => r.qty > 0).map((r) => [r.collection_id, r.qty])), collections: cols.data || [], links: links.data || [], deckRules: D.rules(set.deck), economy: D.economy(set.economy), profile: prof.data };
   }
 
   async function callMatch(body) {

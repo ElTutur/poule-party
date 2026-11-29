@@ -1,4 +1,4 @@
-// Panneau d'administration : cartes, collections de boosters, comptes joueurs, valeurs des règles. Réservé au rôle "admin".
+// Panneau d'administration. Admin : signalements, joueurs, suspension de cartes, journal. Propriétaire : en plus, création des cartes, collections, séries, boutique et règles.
 (function () {
   const S = window.PPSupa;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -44,11 +44,11 @@
         <label><input type="checkbox" name="shop_enabled" style="width:auto" ${e.shop_enabled === false ? '' : 'checked'}> Peut apparaître dans la rotation de la boutique (décoche pour une carte d'événement)</label>
         <label>Image (PNG, format carte)</label><input name="file" type="file" accept="image/png,image/jpeg,image/webp"><p class="note">Image actuelle : ${esc(e.image || 'aucune')}</p>
         <div class="row2"><button class="big" type="submit">Enregistrer</button><button type="button" data-a="cancelcard">Annuler</button></div></form>` : '';
-      return `<button data-a="newcard">+ Nouvelle carte</button>${form}
+      return `${isOwner ? '<button data-a="newcard">+ Nouvelle carte</button>' : '<p class="note panel">Tu peux suspendre ou réactiver une carte. La création et la modification des cartes sont réservées au propriétaire.</p>'}${isOwner ? form : ''}
         <table><tr><th></th><th>Carte</th><th>Type</th><th>État</th><th></th></tr>${st.cards.map((c) => `<tr><td><img src="${esc(imgOf(c))}" alt=""></td>
         <td><b>${esc(c.name)}</b><br><span class="note">${esc(c.id)}${c.series ? ' · série ' + esc(((st.series.find((x) => x.id === c.series) || {}).name) || c.series) : ''}</span></td><td>${esc(KINDS[c.kind] || c.kind)}<br><span class="note">${esc(window.PPDecks.CATEGORY_LABEL[window.PPDecks.categoryOf(c.kind)] || '')}</span> <span class="tag rar-${esc(c.rarity)}">${esc(RARITY[c.rarity] || c.rarity)}</span></td>
         <td>${c.suspended ? '<span class="tag red">suspendue</span>' : '<span class="tag green">active</span>'}</td>
-        <td><button data-editcard="${esc(c.id)}">Modifier</button> <button data-susp="${esc(c.id)}" class="${c.suspended ? '' : 'danger'}">${c.suspended ? 'Réactiver' : 'Suspendre'}</button></td></tr>`).join('')}</table>
+        <td>${isOwner ? `<button data-editcard="${esc(c.id)}">Modifier</button> ` : ''}<button data-susp="${esc(c.id)}" class="${c.suspended ? '' : 'danger'}">${c.suspended ? 'Réactiver' : 'Suspendre'}</button></td></tr>`).join('')}</table>
         <p class="note">Une carte suspendue est retirée des nouvelles parties (équilibrage). Les parties déjà commencées ne changent pas.</p>`;
     }
     function colsTab() {
@@ -134,7 +134,9 @@
         <button class="big" type="submit" style="margin-top:8px">Enregistrer</button><p class="note">Les règles de partie s'appliquent aux nouvelles parties. Les règles de deck s'appliquent à l'enregistrement et au lancement d'une partie.</p></form>`;
     }
     function render() {
-      const T = { cards: 'Cartes', cols: 'Collections', series: 'Séries', shop: 'Boutique', log: 'Journal', reports: `Signalements${st.reports.filter((r) => r.status === 'open').length ? ' (' + st.reports.filter((r) => r.status === 'open').length + ')' : ''}`, players: 'Joueurs', rules: 'Règles' };
+      const ALL = { reports: `Signalements${st.reports.filter((r) => r.status === 'open').length ? ' (' + st.reports.filter((r) => r.status === 'open').length + ')' : ''}`, players: 'Joueurs', cards: 'Cartes', log: 'Journal', cols: 'Collections', series: 'Séries', shop: 'Boutique', rules: 'Règles' };
+      const T = Object.fromEntries(Object.entries(ALL).filter(([k]) => isOwner || ['reports', 'players', 'cards', 'log'].includes(k)));   // l'admin modère ; le propriétaire crée et règle
+      if (!T[st.tab]) st.tab = 'cards';
       root.innerHTML = `<div class="page wide"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Administration</h1>
         <div class="tabs scroll">${Object.entries(T).map(([k, n]) => `<button data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${n}</button>`).join('')}</div>
         <p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>${{ cards: cardsTab, cols: colsTab, series: seriesTab, shop: shopTab, reports: reportsTab, players: playersTab, log: logTab, rules: rulesTab }[st.tab]().replace(/<table>/g, '<div class="tablewrap"><table>').replace(/<\/table>/g, '</table></div>')}</div>`;
@@ -166,7 +168,7 @@
       else if (d.a === 'newcard') { st.editCard = { isNew: true, name: '', kind: 'egg', text: '', gold: false, spy: false, epic: false, rarity: 'classique' }; render(); }
       else if (d.a === 'cancelcard') { st.editCard = null; render(); }
       else if (d.editcard) { st.editCard = { ...st.cards.find((c) => c.id === d.editcard) }; render(); }
-      else if (d.susp) { const c = st.cards.find((x) => x.id === d.susp); await run(() => S.client.from('cards').update({ suspended: !c.suspended }).eq('id', c.id), c.suspended ? 'Carte réactivée.' : 'Carte suspendue.'); }
+      else if (d.susp) { const c = st.cards.find((x) => x.id === d.susp); await run(() => S.callMatch({ op: 'admin_card_suspend', card_id: c.id, suspended: !c.suspended }), c.suspended ? 'Carte réactivée.' : 'Carte suspendue.'); }
       else if (d.opencol) { st.openCol = d.opencol; render(); }
       else if (d.release) { const c = st.cols.find((x) => x.id === d.release); await run(() => S.client.from('collections').update({ released: !c.released }).eq('id', c.id), c.released ? 'Collection dépubliée.' : 'Collection publiée.'); }
       else if (d.sell) { const c = st.cols.find((x) => x.id === d.sell); await run(() => S.client.from('collections').update({ purchasable: !c.purchasable }).eq('id', c.id), c.purchasable ? 'Retirée de la vente.' : 'Mise en vente.'); }

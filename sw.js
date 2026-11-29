@@ -1,5 +1,5 @@
 // Service worker : garde le jeu disponible hors ligne. Les appels au serveur (comptes, parties) ne sont jamais mis en cache.
-const CACHE = 'poule-party-v10';
+const CACHE = 'poule-party-v11';
 const ASSETS = ['./', './index.html', './css/style.css', './manifest.webmanifest', './js/config.js', './js/vendor/supabase.js', './js/cards.js', './js/game.js', './js/decks.js', './js/ui.js', './js/audio-synth.js', './js/audio.js', './js/settings.js', './js/board.js', './js/session-local.js', './js/supa.js', './js/auth.js', './js/online.js', './js/admin.js', './js/collection.js', './js/shop.js', './js/social.js', './js/tutorial.js', './js/app.js',
   ...['baloo-2-latin-600-normal', 'baloo-2-latin-800-normal', 'nunito-latin-600-normal', 'nunito-latin-800-normal'].map((f) => `./fonts/${f}.woff2`),
   ...['oeuf', 'oeuf_or', 'poussin', 'poussin_or', 'poussin_cuistot', 'pouss_infiltre', 'poule', 'poule_rousse', 'poule_or', 'poule_espion', 'poule_epique', 'usine', 'usine_rouge', 'nugget', 'boite', 'ble', 'dos'].map((i) => `./assets/cards/${i}.png`), './icons/icon-192.png', './icons/icon-512.png'];

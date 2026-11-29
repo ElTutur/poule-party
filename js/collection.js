@@ -7,7 +7,7 @@
   const RAR_ORDER = { classique: 0, rare: 1, or: 2, speciale: 3, nugget: 4 };
   const tagOf = (r) => `<span class="tag rar-${esc(r)}">${esc(D.RARITY_LABEL[r] || r)}</span>`;
 
-  function mount(root, { me, onBack, onChanged, tab }) {
+  function mount(root, { me, onBack, onChanged, onShop, tab }) {
     const st = { slot: 1, drafts: {}, get draft() { return this.drafts[this.slot] || (this.drafts[this.slot] = {}); }, set draft(v) { this.drafts[this.slot] = v; }, tab: tab || 'deck', colF: 'all', rarF: 'all', catF: 'all', serF: 'all', ownF: 'all', q: '', sheet: false, sort: { deck: { by: 'kind', dir: 'asc' }, collection: { by: 'rarity', dir: 'desc' } }, sel: null, data: null, msg: '', ok: true, busy: false, reveal: null };
     const say = (m, ok = true) => { st.msg = m; st.ok = ok; };
     const cardsMap = () => Object.fromEntries(st.data.cards.map((c) => [c.id, c]));
@@ -68,7 +68,7 @@
 
     function header() {
       const p = st.data.profile || {};
-      return `<div class="panel row2"><span>🍗 <b>${p.nuggets || 0}</b> · 🪶 <b>${p.plumes || 0}</b></span><span>🎁 <b>${p.free_boosters || 0}</b> booster${(p.free_boosters || 0) > 1 ? 's' : ''} offert${(p.free_boosters || 0) > 1 ? 's' : ''}</span></div>`;
+      return `<div class="panel row2"><span>🍗 <b>${p.nuggets || 0}</b> · 🪶 <b>${p.plumes || 0}</b></span><span>🎁 <b>${Object.values(st.data.boosters || {}).reduce((s, n) => s + n, 0)}</b> booster${Object.values(st.data.boosters || {}).reduce((s, n) => s + n, 0) > 1 ? 's' : ''}</span></div>`;
     }
     function deckTab() {
       const map = cardsMap(), r = st.data.deckRules, owned = st.data.owned;
@@ -127,18 +127,19 @@
         <div class="cgrid">${grid || '<p class="note">Aucune carte.</p>'}</div>`;
     }
     function boostersTab() {
-      const p = st.data.profile || {}, econ = st.data.economy, map = cardsMap();
+      const map = cardsMap(), mine = st.data.boosters || {};
       const cols = st.data.collections.filter((c) => !c.is_base && c.released).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-      if (!cols.length) return '<p class="note">Aucun booster disponible pour le moment.</p>';
-      return cols.map((c, i) => {
-        const pn = c.price_nuggets != null ? c.price_nuggets : econ.BOOSTER_PRICE, pp = c.price_plumes | 0;
-        const free = i === 0 && (p.free_boosters || 0) > 0 && pp === 0, canBuy = c.purchasable && (p.nuggets || 0) >= pn && (p.plumes || 0) >= pp;
-        const priceTxt = [pn > 0 || !pp ? `${pn} 🍗` : '', pp ? `${pp} 🪶` : ''].filter(Boolean).join(' + ');
-        const n = st.data.links.filter((l) => l.collection_id === c.id && l.copies > 0 && map[l.card_id]).length;
-        return `<div class="panel"><h2>${esc(c.name)} ${i === 0 ? '<span class="tag green">la plus récente</span>' : ''}</h2><p class="note">${esc(c.description)}<br>${c.cards_per_pack} cartes par booster · ${n} cartes possibles · la dernière peut être spéciale</p>
-          <button class="big" data-open="${esc(c.id)}" ${st.busy || !(free || canBuy) ? 'disabled' : ''}>${free ? 'Ouvrir un booster offert 🎁' : c.purchasable ? `Ouvrir (${priceTxt})` : 'Plus en vente'}</button>
-          ${!free && c.purchasable && !canBuy ? `<p class="note">${(p.nuggets || 0) < pn ? `Il te manque ${pn - (p.nuggets || 0)} 🍗. ` : ''}${(p.plumes || 0) < pp ? `Il te manque ${pp - (p.plumes || 0)} 🪶 (1 par victoire, ${econ.PLUMES.DAILY_CAP} par jour au maximum). ` : ''}Les 🍗 se gagnent en jouant en ligne (${econ.DAILY_CAP} par jour dans ta réserve) ou en recyclant des doubles.</p>` : ''}</div>`;
-      }).join('');
+      if (!cols.length) return '<p class="note">Aucun booster n\'existe pour le moment.</p>';
+      const total = Object.values(mine).reduce((s, n) => s + n, 0);
+      const have = cols.filter((c) => mine[c.id] > 0);
+      const nOf = (c) => st.data.links.filter((l) => l.collection_id === c.id && l.copies > 0 && map[l.card_id]).length;
+      const own = have.length
+        ? have.map((c) => `<div class="panel row2"><span><b>${esc(c.name)}</b><br><span class="note">${c.cards_per_pack} cartes par booster</span></span><span><b>× ${mine[c.id]}</b> <button class="big" data-open="${esc(c.id)}" ${st.busy ? 'disabled' : ''}>Ouvrir</button></span></div>`).join('')
+        : '<p class="note panel">Tu n\'as aucun booster pour le moment. Tu peux en acheter dans la boutique.</p>';
+      const all = cols.map((c, i) => `<div class="panel"><h3>${esc(c.name)} ${i === 0 ? '<span class="tag green">la plus récente</span>' : ''} ${c.purchasable ? '<span class="tag blue">en vente</span>' : '<span class="tag">plus en vente</span>'}</h3>
+          <p class="note">${esc(c.description || '')}${c.description ? '<br>' : ''}${c.cards_per_pack} cartes par booster · ${nOf(c)} cartes possibles · la dernière peut être spéciale${mine[c.id] ? ` · tu en as ${mine[c.id]}` : ''}</p>
+          ${c.purchasable && onShop ? `<button data-a="shop">Voir en boutique</button>` : ''}</div>`).join('');
+      return `<h2>Mes boosters ${total ? `(${total})` : ''}</h2>${own}<h2>Tous les boosters</h2><p class="note">Ceux qui existent ou ont existé. Les achats se font dans la boutique.</p>${all}`;
     }
     function revealModal() {
       if (!st.reveal) return '';
@@ -179,6 +180,7 @@
       if (d.dec) { st.draft[d.dec] = Math.max(0, (st.draft[d.dec] || 0) - 1); if (!st.draft[d.dec]) delete st.draft[d.dec]; st.msg = ''; return render(); }
       if (d.a === 'resetdeck') { st.draft = Object.assign({}, st.data.decks.find((x) => x.slot === st.slot).cards); st.msg = ''; return render(); }
       if (d.a === 'closereveal') { st.reveal = null; return render(); }
+      if (d.a === 'shop') return onShop && onShop();
       if (d.a === 'rename') {
         const nm = (root.querySelector('#dname') || {}).value;
         const r = await act(() => S.callMatch({ op: 'rename_deck', slot: st.slot, name: nm }));
