@@ -142,12 +142,39 @@
           ${c.purchasable && onShop ? `<button data-a="shop">Voir en boutique</button>` : ''}</div></div></div>`).join('');
       return `<h2>Mes boosters ${total ? `(${total})` : ''}</h2>${own}<h2>Tous les boosters</h2><p class="note">Ceux qui existent ou ont existé. Les achats se font dans la boutique.</p>${all}`;
     }
+    // ---------- ouverture d'un booster : le paquet tremble, se déchire, puis les cartes se retournent ----------
+    const snd = (n) => { try { window.PPAudio && window.PPAudio.sfx(n); } catch (e) { /* le son ne doit jamais gêner */ } };
+    const calm = () => { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } };
+    let revealTimer = null;
+    function startReveal(colId, cards) {
+      clearTimeout(revealTimer); const token = (st.reveal = { col: colId, cards, stage: calm() ? 'cards' : 'pack', flipped: new Set(), token: Math.random() }).token;
+      if (st.reveal.stage === 'pack') { snd('booster'); revealTimer = setTimeout(() => { if (st.reveal && st.reveal.token === token) toCards(); }, 1900); }
+      else autoFlip(token);
+    }
+    function toCards() { if (!st.reveal || st.reveal.stage === 'cards') return; st.reveal.stage = 'cards'; render(); autoFlip(st.reveal.token); }
+    function flip(i) {
+      const r = st.reveal; if (!r || r.flipped.has(i)) return; r.flipped.add(i); snd('click');
+      const el = root.querySelector(`[data-flip="${i}"]`); if (el) el.classList.add('flipped');
+      const done = root.querySelector('#revealdone'); if (done) done.classList.toggle('ready', r.flipped.size >= r.cards.length);
+      const all = root.querySelector('[data-a="flipall"]'); if (all) all.hidden = r.flipped.size >= r.cards.length;
+    }
+    function autoFlip(token) {   // les cartes se retournent seules, une par une ; on peut aussi les toucher
+      const step = (k) => { revealTimer = setTimeout(() => { const r = st.reveal; if (!r || r.token !== token) return; flip(k); if (k + 1 < r.cards.length) step(k + 1); }, k === 0 ? 700 : 650); };
+      step(0);
+    }
     function revealModal() {
-      if (!st.reveal) return '';
-      const map = cardsMap();
-      return `<div class="overlay"><div class="modal"><h2>🎉 Ton booster !</h2><div class="row big">${st.reveal.map((id) => { const c = map[id] || { id, name: id, rarity: 'classique' };
-        return `<figure><img src="${esc(imgOf(c))}" alt="${esc(c.name)}"><figcaption>${esc(c.name)}<br>${tagOf(c.rarity)}</figcaption></figure>`; }).join('')}</div>
-        <button class="big" data-a="closereveal">Super !</button></div></div>`;
+      const r = st.reveal; if (!r) return '';
+      const map = cardsMap(); const col = st.data.collections.find((c) => c.id === r.col) || { id: r.col, name: 'Booster' };
+      if (r.stage === 'pack') {
+        const src = esc(col.image || `assets/boosters/${col.id}.png`);
+        return `<div class="overlay opening" data-a="skipopen"><div class="packstage"><div class="packwrap">
+          <img class="pack half top" src="${src}" alt=""><img class="pack half bottom" src="${src}" alt="" onerror="this.closest('.packwrap').classList.add('nopic')"><span class="packfallback">🎁</span><span class="burst"></span></div><p class="note" style="color:#fff">Touche pour passer</p></div></div>`;
+      }
+      return `<div class="overlay"><div class="modal revealed"><h2>🎉 ${esc(col.name)}</h2><div class="row big">${r.cards.map((id, i) => { const c = map[id] || { id, name: id, rarity: 'classique' };
+        return `<div class="flipcard ${c.rarity === 'speciale' ? 'special' : ''} ${r.flipped.has(i) ? 'flipped' : ''}" data-flip="${i}" role="button" tabindex="0" aria-label="Carte ${i + 1}"><div class="flipin"><div class="face back"><img src="assets/cards/dos.png" alt=""></div>
+          <div class="face front"><img src="${esc(imgOf(c))}" alt="${esc(c.name)}"><span class="cap">${esc(c.name)}<br>${tagOf(c.rarity)}</span></div></div></div>`; }).join('')}</div>
+        <button data-a="flipall" ${r.flipped.size >= r.cards.length ? 'hidden' : ''}>Tout retourner</button>
+        <button class="big ${r.flipped.size >= r.cards.length ? 'ready' : ''}" id="revealdone" data-a="closereveal">Super !</button></div></div>`;
     }
     function render() {
       if (!st.data) { root.innerHTML = `<div class="page"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Collection</h1><p class="${st.ok ? 'note' : 'err'}">${esc(st.msg || 'Chargement…')}</p></div>`; return; }
@@ -163,6 +190,8 @@
     }
 
     root.onclick = async (e) => {
+      const fc = e.target.closest('[data-flip]'); if (fc && st.reveal) return flip(+fc.dataset.flip);
+      if (e.target.closest('[data-a="skipopen"]') && st.reveal && st.reveal.stage === 'pack') { clearTimeout(revealTimer); return toCards(); }
       const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
       if (d.a === 'back') { if (dirty() && !(await window.PPUI.confirm('Ton deck a des changements non enregistrés. Quitter quand même ?', { ok: 'Quitter', cancel: 'Rester' }))) return; return onBack(); }
       if (d.tab) { st.tab = d.tab; st.msg = ''; st.sheet = false; return render(); }
@@ -180,7 +209,8 @@
       if (d.inc) { st.draft[d.inc] = (st.draft[d.inc] || 0) + 1; st.msg = ''; return render(); }
       if (d.dec) { st.draft[d.dec] = Math.max(0, (st.draft[d.dec] || 0) - 1); if (!st.draft[d.dec]) delete st.draft[d.dec]; st.msg = ''; return render(); }
       if (d.a === 'resetdeck') { st.draft = Object.assign({}, st.data.decks.find((x) => x.slot === st.slot).cards); st.msg = ''; return render(); }
-      if (d.a === 'closereveal') { st.reveal = null; return render(); }
+      if (d.a === 'closereveal') { clearTimeout(revealTimer); st.reveal = null; return render(); }
+      if (d.a === 'flipall') { const r = st.reveal; if (r) { clearTimeout(revealTimer); r.token = Math.random(); r.cards.forEach((x, k) => flip(k)); } return; }
       if (d.a === 'shop') return onShop && onShop();
       if (d.a === 'rename') {
         const nm = (root.querySelector('#dname') || {}).value;
@@ -205,7 +235,7 @@
       }
       if (d.open) {
         const r = await act(() => S.callMatch({ op: 'open_booster', collection_id: d.open }));
-        if (!r || !r.ok) say((r && r.error) || 'Ouverture impossible.', false); else { st.reveal = r.cards; say(''); onChanged && onChanged(); }
+        if (!r || !r.ok) say((r && r.error) || 'Ouverture impossible.', false); else { startReveal(d.open, r.cards); say(''); onChanged && onChanged(); }
         return load();
       }
     };
