@@ -342,3 +342,7 @@ img.pack { aspect-ratio: 403 / 560; object-fit: contain; background: none; box-s
 }
 p:empty { display: none; }
 body:has(.game) .sound-btn { display: none; }   /* en partie, le bouton son est dans la barre du haut (il cachait la main) */
+.deckbar { flex-wrap: wrap; }
+.deckbar button, .deckbar button.big { margin: 0; padding: 8px 12px; font-size: .95rem; flex: 0 0 auto; }
+.deckbar .dstate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width:420px) { .deckbar { gap: 6px; padding: 6px; } .deckbar button, .deckbar button.big { padding: 8px 9px; font-size: .85rem; } .deckbar .dstate { flex: 1 1 0; } }
