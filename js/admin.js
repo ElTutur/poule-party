@@ -95,7 +95,7 @@
     }
     const roleTag = (r) => (r === 'owner' ? '<span class="tag blue">propriétaire</span>' : r === 'admin' ? '<span class="tag blue">admin</span>' : 'joueur');
     function playersTab() {
-      return `<form class="row2" id="pform"><input id="pq" placeholder="Code ami (PP-XXXX-XXXX) ou pseudo" value="${esc(st.pq)}" autocomplete="off"><button class="big" type="submit">Chercher</button></form>
+      return `<form class="row2" id="pform"><input id="pq" placeholder="Code ami ou pseudo" value="${esc(st.pq)}" autocomplete="off"><button class="big" type="submit">Chercher</button></form>
         <table><tr><th>Joueur</th><th>Rôle</th><th>État</th><th>Inscrit le</th><th></th></tr>${st.players.map((p) => { const self = p.id === me.id; const prot = p.role === 'owner' || (p.role === 'admin' && !isOwner);
         return `<tr><td><b>${esc(p.username)}</b>${self ? ' (toi)' : ''}<br><span class="note">${esc(p.friend_code)}</span></td><td>${roleTag(p.role)}</td><td>${p.suspended ? '<span class="tag red">suspendu</span>' : '<span class="tag green">actif</span>'}</td>
         <td>${new Date(p.created_at).toLocaleDateString('fr-FR')}</td><td>${self ? '' : `${prot ? '' : `<button data-ban="${p.id}" data-to="${p.suspended ? 0 : 1}" class="${p.suspended ? '' : 'danger'}">${p.suspended ? 'Réactiver' : 'Suspendre'}</button> `}${p.role === 'owner' ? '' : `<button data-resetname="${p.id}">Réinitialiser le pseudo</button> `}${isOwner && p.role !== 'owner' ? `<button data-role="${p.id}" data-to="${p.role === 'admin' ? 'player' : 'admin'}">${p.role === 'admin' ? 'Retirer admin' : 'Rendre admin'}</button>` : ''}`}</td></tr>`; }).join('') || '<tr><td colspan="5" class="note">Aucun joueur.</td></tr>'}</table>
@@ -142,6 +142,7 @@
       root.innerHTML = `<div class="page wide"><button class="ghost" data-a="back" style="align-self:flex-start">‹ Menu</button><h1>Administration</h1>
         <div class="tabs scroll">${Object.entries(T).map(([k, n]) => `<button data-tab="${k}" class="${st.tab === k ? 'active' : ''}">${n}</button>`).join('')}</div>
         <p class="${st.ok ? 'okmsg' : 'err'}">${esc(st.msg)}</p>${{ cards: cardsTab, cols: colsTab, series: seriesTab, shop: shopTab, reports: reportsTab, players: playersTab, log: logTab, rules: rulesTab }[st.tab]().replace(/<table>/g, '<div class="tablewrap"><table>').replace(/<\/table>/g, '</table></div>')}</div>`;
+      root.querySelectorAll('.tablewrap table').forEach((t) => { const hs = [...t.rows[0].cells].map((h) => h.textContent.trim()); [...t.rows].slice(1).forEach((r) => [...r.cells].forEach((c, i) => { if (hs[i]) c.dataset.label = hs[i]; })); });   // étiquettes des colonnes pour l'affichage mobile
     }
     async function loadShop() { const r = await S.callMatch({ op: 'admin_offers' }); if (r.ok) st.offers = r.offers; else say(r.error || 'Chargement impossible.', false); render(); }
     async function loadReports() { const r = await S.callMatch({ op: 'admin_reports' }); if (r.ok) st.reports = r.reports; else say(r.error || 'Chargement impossible.', false); render(); }
@@ -216,6 +217,7 @@
       }
       if (f.id === 'cardform') {
         const c = st.editCard; const num = (k) => (fd.get(k) === '' || fd.get(k) == null ? null : +fd.get(k));
+        { const k = fd.get('kind'), x = fd.get('fx'); if ((x === 'ship' && k !== 'factory') || (x === 'gamble' && k !== 'instant')) { say(x === 'ship' ? "L'effet « Navire » ne marche que sur une carte de type Usine." : "L'effet « Coffre » ne marche que sur un objet qui donne des nuggets.", false); return render(); } }
         const row = { name: fd.get('name').trim(), kind: fd.get('kind'), text: fd.get('text'), value: num('value'), on_play: num('on_play'), series: fd.get('series') || null, gold: fd.get('series') === 'or', spy: fd.has('spy'), epic: fd.has('epic'), rarity: fd.get('rarity'), fx: fd.get('fx') || null, max_per_deck: num('max_per_deck'), shop_enabled: fd.has('shop_enabled') };
         row.id = c.isNew ? slug(row.name) : c.id; if (!row.id) return say('Nom invalide.', false) || render();
         if (c.isNew && st.cards.some((x) => x.id === row.id)) return say('Une carte porte déjà cet identifiant.', false) || render();

@@ -42,7 +42,7 @@ input, select, textarea { font: inherit; padding: 9px 10px; border: 2px solid va
 .layer { position: absolute; width: var(--cw); height: var(--ch); }
 .layer img, .card img, .ghost-card img { width: 100%; height: 100%; display: block; border-radius: 7px; box-shadow: 0 2px 5px rgba(0,0,0,.35); -webkit-user-drag: none; user-select: none; }
 .chain { font-size: .58rem; line-height: 1.05; min-height: 1.1em; text-align: center; max-width: 100%; overflow: hidden; }
-.collect { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); z-index: 30; font-size: .72rem; padding: 2px 6px; min-height: 26px; background: #ff9f1a; white-space: nowrap; }
+.collect { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); z-index: 30; font-size: .68rem; line-height: 1.05; padding: 3px 4px; min-height: 32px; width: 94%; min-width: 0; background: #ff9f1a; white-space: normal; text-align: center; }
 
 .middle { text-align: center; display: flex; flex-direction: column; gap: 3px; }
 .status { font-weight: bold; font-size: .9rem; min-height: 1.2em; }
@@ -192,7 +192,7 @@ button.link { background: none; border: 0; box-shadow: none; text-decoration: un
 .bulb::after { content: ''; position: absolute; inset: -9px; }
 
 /* decks multiples */
-.chips.decks { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+.chips.decks { flex-wrap: wrap; padding-bottom: 4px; }
 .chips.decks .chip { white-space: nowrap; flex: none; }
 .sortrow input { min-height: 44px; flex: 1; }
 button.wide { width: 100%; }
@@ -284,8 +284,8 @@ button.rk.you { background: #fff1c7; border-color: var(--hot); }
 .code.small { font-size: 1.35rem; }
 .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tablewrap table { min-width: 560px; }
-.tabs.scroll { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
-.tabs.scroll button { flex: 0 0 auto; white-space: nowrap; padding: 0 14px; }
+.tabs.scroll { overflow: hidden; flex-wrap: wrap; }
+.tabs.scroll button { flex: 1 1 auto; white-space: nowrap; padding: 0 14px; min-height: 42px; }
 @keyframes pp-fresh { 0% { box-shadow: 0 0 0 0 rgba(184,58,51,.9); transform: scale(1.12); } 60% { box-shadow: 0 0 0 10px rgba(184,58,51,0); } 100% { box-shadow: 0 0 0 0 rgba(184,58,51,0); transform: none; } }
 .layer.fresh { animation: pp-fresh 1.4s ease-out 1; border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { .layer.fresh { animation: none; outline: 3px solid var(--hot); } }
@@ -324,3 +324,21 @@ img.pack { aspect-ratio: 403 / 560; object-fit: contain; background: none; box-s
 .flipcard.special.flipped .front img { box-shadow: 0 0 16px 5px #ffd54a; animation: specialglow 1.4s ease-in-out infinite alternate; }
 @keyframes specialglow { to { box-shadow: 0 0 26px 9px #ffe27a; } }
 @media (prefers-reduced-motion: reduce) { .packwrap, .packwrap .half, .packwrap .burst { animation: none; } .flipin { transition: none; } .flipcard.special.flipped .front img { animation: none; } }
+
+/* ---- v14 : correctifs mobile ---- */
+.page { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }   /* le bouton son (fixe, en bas à droite) ne cache plus la fin des pages */
+.crow .cname b { overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  /* tableaux d'administration : une carte par ligne au lieu d'un tableau qui déborde */
+  .tablewrap { overflow: visible; }
+  .tablewrap table { min-width: 0; display: block; background: none; }
+  .tablewrap tr:first-child { display: none; }
+  .tablewrap tr { display: block; box-sizing: border-box; width: 100%; background: rgba(255,255,255,.85); border: 2px solid rgba(107,68,22,.3); border-radius: 12px; padding: 6px 10px; margin-bottom: 8px; }
+  .tablewrap tbody { display: block; }
+  .tablewrap td { display: flex; align-items: center; gap: 8px; border: 0; padding: 3px 0; flex-wrap: wrap; }
+  .tablewrap td[data-label]::before { content: attr(data-label); flex: 0 0 auto; min-width: 5.5em; font-weight: bold; font-size: .74rem; color: #6b4416; }
+  .tablewrap td:first-child:not([data-label]) { padding-bottom: 0; }
+  .tablewrap td button { min-height: 38px; }
+}
+p:empty { display: none; }
+body:has(.game) .sound-btn { display: none; }   /* en partie, le bouton son est dans la barre du haut (il cachait la main) */

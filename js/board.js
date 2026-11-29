@@ -38,7 +38,7 @@
       const stack = layers.map((c, k) => `<div class="layer${k === layers.length - 1 ? fresh : ''}" data-id="${c.id}" style="left:calc(var(--cw)*${(k * 0.17).toFixed(2)});top:calc(var(--cw)*${(k * 0.14).toFixed(2)});z-index:${k}"><img src="${imgOf(c.id)}" alt="" draggable="false"></div>`).join('');
       const canCol = mine && canAct(v) && G.canCollect(v, pi, i);
       return `<div class="slotbox"><div class="slot ${isTarget ? 'target' : ''} ${gold ? 'gold' : ''}" data-slot="${i}" data-owner="${pi}">${stack}
-        ${canCol ? `<button class="collect" data-collect="${i}">Cuire ${G.collectLabel(v, pi, i)}</button>` : ''}</div>
+        ${canCol ? `<button class="collect" data-collect="${i}">Cuire<br>${G.collectLabel(v, pi, i)}</button>` : ''}</div>
         <div class="chain">${esc(layers.map((c) => nameOf(c.id)).join(' › ')) || '&nbsp;'}</div></div>`;
     }
     function factoryHtml(v, pi, mine, targets) {
@@ -90,7 +90,7 @@
       const canPlayDirect = mineTurn && direct && G.targets(v, me, ui.selected).direct;
       root.innerHTML = `<div class="game ${ui.discardMode ? 'discard-mode' : ''} ${ui.inspect ? 'inspect' : ''}">
         <header class="bar">${opts.onBack ? '<button data-act="back" class="ghost">‹ Menu</button>' : ''}<div class="score">${pill(0)}${pill(1)}</div>
-          <div class="bar-btns"><button data-act="bulb" class="bulb-main ${ui.inspect ? 'on' : ''}" aria-label="Lire l'effet d'une carte">💡</button><button data-act="log" class="ghost">Journal</button><button data-act="rules" class="ghost">?</button></div></header>
+          <div class="bar-btns"><button data-act="bulb" class="bulb-main ${ui.inspect ? 'on' : ''}" aria-label="Lire l'effet d'une carte">💡</button><button data-act="log" class="ghost">Journal</button><button data-act="rules" class="ghost">?</button>${window.PPAudio ? `<button data-act="sound" class="ghost" aria-label="Musique">${window.PPAudio.prefs().music ? '🔊' : '🔇'}</button>` : ''}</div></header>
         ${boardHtml(v, op, false, `${esc(names[op])} · main ${v.players[op].handCount}`)}
         <div class="middle"><div class="status">${status}</div><div class="info">${info}</div>
           <div class="actions"><span class="pile">Pioche ${v.deckCount}</span><span class="pile pile-discard">Défausse ${v.discardCount}</span>
@@ -151,6 +151,7 @@
         else if (a === 'bulb') { ui.inspect = !ui.inspect; ui.selected = null; ui.discardMode = false; render(); }
         else if (a === 'log') { ui.log = true; render(); }
         else if (a === 'rules') { ui.rules = true; render(); }
+        else if (a === 'sound') { window.PPAudio.toggleMusic(); render(); }
         else if (a === 'closeoverlay') { ui.log = ui.rules = false; ui.card = null; render(); }
         else if (a === 'discard') { ui.discardMode = !ui.discardMode; ui.selected = null; render(); }
         else if (a === 'end') act(() => session.end(), 'click');

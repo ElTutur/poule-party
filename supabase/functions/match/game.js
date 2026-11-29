@@ -165,7 +165,7 @@
   function collectLabel(s, pi, slotIdx) {
     const p = s.players[pi]; const sl = p.slots[slotIdx]; const f = p.factory && def(p.factory);
     const st = stealOf(s, pi, sl); if (st > 0) return `vole ${st}`;
-    if (f && f.fx === 'ship') { const m = slotMult(sl); return `+${Math.max(0, f.value - 1) * m} ou +${(f.value + 1) * m}`; }
+    if (f && f.fx === 'ship') { const m = slotMult(sl); return `+${Math.max(0, f.value - 1) * m}/+${(f.value + 1) * m}`; }
     return `+${collectValue(s, pi, slotIdx)}`;
   }
   function canCollect(s, pi, slotIdx) {

@@ -200,7 +200,7 @@ t('coffre au trésor : pile = +3, face = -3, jamais sous 0', () => {
 });
 t('navire : chaque cuisson rapporte 3 ou 1 nugget au hasard (Usine Rouge ±1)', () => {
   pirateRules(); let s = fresh(); put(s, 0, 0, ['oeuf', 'poussin', 'poule']); s.players[0].factory = G.makeCard('navire'); s.rng = () => 0.1;
-  assert.strictEqual(G.collectLabel(s, 0, 0), '+1 ou +3'); assert.ok(G.collect(s, 0, 0).ok); assert.strictEqual(s.players[0].nuggets, 3);
+  assert.strictEqual(G.collectLabel(s, 0, 0), '+1/+3'); assert.ok(G.collect(s, 0, 0).ok); assert.strictEqual(s.players[0].nuggets, 3);
   s = fresh(); put(s, 0, 0, ['oeuf', 'poussin', 'poule']); s.players[0].factory = G.makeCard('navire'); s.rng = () => 0.9; assert.ok(G.collect(s, 0, 0).ok); assert.strictEqual(s.players[0].nuggets, 1);
   s = fresh(); put(s, 0, 0, ['oeuf_or', 'poussin_or', 'poule_or']); s.players[0].factory = G.makeCard('navire'); s.rng = () => 0.1; assert.ok(G.collect(s, 0, 0).ok); assert.strictEqual(s.players[0].nuggets, 9, 'avec la série Or : (2+1) x 3');
   G.setRules(ORIG);
