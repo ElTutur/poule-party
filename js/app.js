@@ -78,11 +78,11 @@
         ${tile('friends', ico('<circle cx="14" cy="14" r="5"/><circle cx="28" cy="16" r="4"/><path d="M4 33c1-8 17-8 18 0M22 33c1-6 13-6 14 0"/>'), 'Amis', social ? String(social) : '')}
         ${tile('ranking', ico('<path d="M10 34V20h6v14M17 34V8h6v26M24 34V16h6v18" fill="#ffd54a"/>'), 'Classement')}</div>
         <button class="link" data-go="local">Entraînement (2 joueurs, 1 écran)</button>`
-      : `<button class="tile wide" data-go="auth">Se connecter / Créer un compte</button><button class="link" data-go="local">Entraînement (2 joueurs, 1 écran)</button>`;
+      : `<button class="link" data-go="local">Entraînement (2 joueurs, 1 écran)</button>`;
     root.innerHTML = `<div class="page home">${top}
       <div class="hero"><img class="logo" src="assets/cards/dos.png" alt=""><h1>Poule Party</h1><span class="tagline">Le jeu de cartes de la ferme</span></div>
       ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
-      ${en ? '<button class="cta" data-go="online"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M7 3l16 10L7 23z" fill="currentColor"/></svg>Jouer en ligne</button>' : `<p class="note panel">Mode hors ligne : les comptes et le jeu en ligne s'activent en renseignant <code>js/config.js</code> (voir le guide d'installation).</p><button class="cta" data-go="local">Entraînement</button>`}
+      ${en ? `<button class="cta" data-go="${p ? 'online' : 'auth'}"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M7 3l16 10L7 23z" fill="currentColor"/></svg>${p ? 'Jouer en ligne' : 'Se connecter / Créer un compte'}</button>` : `<p class="note panel">Mode hors ligne : les comptes et le jeu en ligne s'activent en renseignant <code>js/config.js</code> (voir le guide d'installation).</p><button class="cta" data-go="local">Entraînement</button>`}
       ${tiles}
       <div class="spacer"></div>
       <div class="foot">${isAdm(p) ? '<button class="link" data-go="admin">Administration</button>' : '<span></span>'}${p ? '<button class="link" data-go="tuto">Tutoriel</button><button class="link" data-go="logout">Se déconnecter</button>' : ''}</div>
