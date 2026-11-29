@@ -38,7 +38,8 @@
         <div><label>Nuggets à la pose</label><input name="on_play" type="number" min="0" value="${esc(e.on_play)}"></div></div>
         <div class="row2"><div><label>Rareté</label><select name="rarity">${Object.entries(RARITY).map(([k, n]) => `<option value="${k}" ${(e.rarity || 'classique') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         <div><label>Maximum par deck (vide = pas de limite)</label><input name="max_per_deck" type="number" min="0" value="${esc(e.max_per_deck)}"></div></div>
-        <label>Série (vide = aucune)</label><select name="series"><option value="">Aucune</option>${st.series.map((x) => `<option value="${esc(x.id)}" ${e.series === x.id ? 'selected' : ''}>${esc(x.name)} (×${x.multiplier})</option>`).join('')}</select>
+        <label>Série (vide = aucune)</label><select name="series"><option value="">Aucune</option>${st.series.map((x) => `<option value="${esc(x.id)}" ${e.series === x.id ? 'selected' : ''}>${esc(x.name)} (${x.steal ? 'vole ' + x.steal : '×' + x.multiplier})</option>`).join('')}</select>
+        <label>Effet spécial (aucun pour la plupart des cartes)</label><select name="fx"><option value="">Aucun</option><option value="ship" ${e.fx === 'ship' ? 'selected' : ''}>Usine « Navire » : chaque cuisson vaut sa valeur +1 ou −1 (1 chance sur 2)</option><option value="gamble" ${e.fx === 'gamble' ? 'selected' : ''}>Objet « Coffre » : 1 chance sur 2 de +valeur, 1 sur 2 de −valeur nuggets</option></select>
         <label><input type="checkbox" name="spy" style="width:auto" ${e.spy ? 'checked' : ''}> Montre la main adverse à la pose</label>
         <label><input type="checkbox" name="epic" style="width:auto" ${e.epic ? 'checked' : ''}> Compte comme Poule de la série de l'Oeuf dessous (Poul'épique)</label>
         <label><input type="checkbox" name="shop_enabled" style="width:auto" ${e.shop_enabled === false ? '' : 'checked'}> Peut apparaître dans la rotation de la boutique (décoche pour une carte d'événement)</label>
@@ -111,11 +112,12 @@
       const form = e ? `<form class="panel" id="seriesform"><h2>${e.isNew ? 'Nouvelle série' : 'Modifier ' + esc(e.name)}</h2>
         <label>Nom</label><input name="name" required maxlength="30" value="${esc(e.name)}">
         <label>Bonus : multiplicateur de la Poule quand l'Oeuf, le Poussin et la Poule sont de cette série</label><input name="multiplier" type="number" min="1" max="20" required value="${esc(e.multiplier)}">
+        <label>Vol : nuggets pris à l'adversaire à la cuisson d'une Poule de série complète, à la place du gain de l'usine (0 = aucun vol)</label><input name="steal" type="number" min="0" max="20" value="${esc(e.steal || 0)}">
         <label>Description</label><input name="description" maxlength="200" value="${esc(e.description)}">
         <div class="row2"><button class="big" type="submit">Enregistrer</button><button type="button" data-a="cancelseries">Annuler</button></div></form>` : '';
       const count = (id) => st.cards.filter((c) => c.series === id).length;
       return `<p class="note">Une série regroupe des cartes qui se jouent ensemble (comme l'Or). Crée la série ici, puis rattache les cartes depuis l'onglet Cartes : aucune modification du code n'est nécessaire.</p><button data-a="newseries">+ Nouvelle série</button>${form}
-        <table><tr><th>Série</th><th>Bonus</th><th>Cartes</th><th></th></tr>${st.series.map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="note">${esc(x.id)}</span></td><td>×${x.multiplier}</td><td>${count(x.id)}</td>
+        <table><tr><th>Série</th><th>Bonus</th><th>Cartes</th><th></th></tr>${st.series.map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="note">${esc(x.id)}</span></td><td>${x.steal ? 'vole ' + x.steal : '×' + x.multiplier}</td><td>${count(x.id)}</td>
         <td><button data-editseries="${esc(x.id)}">Modifier</button> ${count(x.id) ? '' : `<button class="danger" data-delseries="${esc(x.id)}">Supprimer</button>`}</td></tr>`).join('') || '<tr><td colspan="4" class="note">Aucune série.</td></tr>'}</table>`;
     }
     function rulesTab() {
@@ -209,12 +211,12 @@
       if (f.id === 'seriesform') {
         const c = st.editSeries; const name = fd.get('name').trim(); const id = c.isNew ? slug(name) : c.id; if (!id) return say('Nom invalide.', false) || render();
         if (c.isNew && st.series.some((x) => x.id === id)) return say('Une série porte déjà ce nom.', false) || render();
-        const row = { id, name, multiplier: Math.min(20, Math.max(1, Math.round(+fd.get('multiplier')) || 3)), description: fd.get('description') || '', sort: c.isNew ? st.series.length + 1 : c.sort || 0 };
+        const row = { id, name, multiplier: Math.min(20, Math.max(1, Math.round(+fd.get('multiplier')) || 3)), steal: Math.min(20, Math.max(0, Math.round(+fd.get('steal')) || 0)), description: fd.get('description') || '', sort: c.isNew ? st.series.length + 1 : c.sort || 0 };
         st.editSeries = null; return run(() => S.client.from('series').upsert(row), 'Série enregistrée.');
       }
       if (f.id === 'cardform') {
         const c = st.editCard; const num = (k) => (fd.get(k) === '' || fd.get(k) == null ? null : +fd.get(k));
-        const row = { name: fd.get('name').trim(), kind: fd.get('kind'), text: fd.get('text'), value: num('value'), on_play: num('on_play'), series: fd.get('series') || null, gold: fd.get('series') === 'or', spy: fd.has('spy'), epic: fd.has('epic'), rarity: fd.get('rarity'), max_per_deck: num('max_per_deck'), shop_enabled: fd.has('shop_enabled') };
+        const row = { name: fd.get('name').trim(), kind: fd.get('kind'), text: fd.get('text'), value: num('value'), on_play: num('on_play'), series: fd.get('series') || null, gold: fd.get('series') === 'or', spy: fd.has('spy'), epic: fd.has('epic'), rarity: fd.get('rarity'), fx: fd.get('fx') || null, max_per_deck: num('max_per_deck'), shop_enabled: fd.has('shop_enabled') };
         row.id = c.isNew ? slug(row.name) : c.id; if (!row.id) return say('Nom invalide.', false) || render();
         if (c.isNew && st.cards.some((x) => x.id === row.id)) return say('Une carte porte déjà cet identifiant.', false) || render();
         const file = fd.get('file');

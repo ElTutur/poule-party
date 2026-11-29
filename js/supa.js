@@ -27,13 +27,13 @@
   function buildRules(cards, links, settings, series) {
     const DEFS = {}; const live = new Set();
     cards.forEach((c) => {
-      DEFS[c.id] = { name: c.name, kind: c.kind, gold: c.gold, series: c.series || undefined, text: c.text, image: c.image || undefined, spy: c.spy || undefined, epic: c.epic || undefined };
+      DEFS[c.id] = { name: c.name, kind: c.kind, gold: c.gold, series: c.series || undefined, text: c.text, image: c.image || undefined, spy: c.spy || undefined, epic: c.epic || undefined, fx: c.fx || undefined };
       if (c.value != null) DEFS[c.id].value = c.value;
       if (c.on_play != null) DEFS[c.id].onPlay = c.on_play;
       if (!c.suspended) live.add(c.id);
     });
     const DECK = {}; links.forEach((l) => { if (live.has(l.card_id) && l.copies > 0) DECK[l.card_id] = l.copies; });
-    const SERIES = {}; (series || []).forEach((r) => { SERIES[r.id] = { name: r.name, mult: r.multiplier }; });
+    const SERIES = {}; (series || []).forEach((r) => { SERIES[r.id] = { name: r.name, mult: r.multiplier, steal: r.steal | 0 }; });
     if (!series) SERIES.or = { name: 'Or', mult: 3 };
     return { CONFIG: Object.assign({ WIN: 20, HAND: 5, SLOTS: 4, GOLD_MULT: 3, SERIES }, settings || {}), DEFS, DECK };
   }

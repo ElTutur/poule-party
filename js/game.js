@@ -138,6 +138,11 @@
       if (p.factory) s.discard.push(p.factory);
       p.factory = card; log(s, `${who(pi)} pose ${d.name}`);
     }
+    else if (k === 'instant' && d.fx === 'gamble') {   // Coffre au trésor : pile = +valeur, face = -valeur (jamais sous 0)
+      s.objectUsed = true; usedAction = false; s.discard.push(card);
+      if (s.rng() < 0.5) { p.nuggets += d.value; log(s, `${who(pi)} ouvre ${d.name} : +${d.value} nuggets !`); }
+      else { const lost = Math.min(d.value, p.nuggets); p.nuggets -= lost; log(s, `${who(pi)} ouvre ${d.name} : perd ${lost} nugget${lost > 1 ? 's' : ''}…`); }
+    }
     else if (k === 'instant') { p.nuggets += d.value; s.objectUsed = true; usedAction = false; s.discard.push(card); log(s, `${who(pi)} joue ${d.name} : +${d.value} nuggets`); }
     if (usedAction) s.actionUsed = true;
     afterAction(s, pi);
@@ -147,7 +152,21 @@
   function collectValue(s, pi, slotIdx) {
     const p = s.players[pi]; const sl = p.slots[slotIdx];
     if (!sl || !sl.hen || !p.factory) return 0;
+    const st = stealOf(s, pi, sl); if (st > 0) return st;
     return def(p.factory).value * slotMult(sl);
+  }
+  // Série qui vole (ex. Pirate) : une Poule de série complète prend `steal` nuggets à l'adversaire à la cuisson, à la place du gain de l'usine ;
+  // si l'adversaire n'a aucun nugget, la cuisson rapporte comme d'habitude. Elle ne prend jamais plus que ce que l'adversaire possède.
+  function stealOf(s, pi, sl) {
+    const se = slotSeries(sl); const n = se ? (seriesInfo(se).steal | 0) : 0;
+    return n > 0 ? Math.min(n, s.players[1 - pi].nuggets) : 0;
+  }
+  // Texte du bouton « Cuire » : vol, gain au hasard (Navire) ou gain fixe.
+  function collectLabel(s, pi, slotIdx) {
+    const p = s.players[pi]; const sl = p.slots[slotIdx]; const f = p.factory && def(p.factory);
+    const st = stealOf(s, pi, sl); if (st > 0) return `vole ${st}`;
+    if (f && f.fx === 'ship') { const m = slotMult(sl); return `+${Math.max(0, f.value - 1) * m} ou +${(f.value + 1) * m}`; }
+    return `+${collectValue(s, pi, slotIdx)}`;
   }
   function canCollect(s, pi, slotIdx) {
     if (s.winner !== null || pi !== s.turn || s.actionUsed) return false;
@@ -156,11 +175,16 @@
   function collect(s, pi, slotIdx) {
     if (!canCollect(s, pi, slotIdx)) return { ok: false, error: s.players[pi].factory ? 'Rien à cuire ici' : "Il faut une usine" };
     const p = s.players[pi]; const sl = p.slots[slotIdx];
-    const gain = collectValue(s, pi, slotIdx);
+    const f = def(p.factory); const stolen = stealOf(s, pi, sl); let gain;
+    if (stolen > 0) { gain = stolen; s.players[1 - pi].nuggets -= stolen; }
+    else {
+      let base = f.value; if (f.fx === 'ship') base = Math.max(0, base + (s.rng() < 0.5 ? 1 : -1));   // Navire : 1 chance sur 2 de +1 ou de -1
+      gain = base * slotMult(sl);
+    }
     p.nuggets += gain;
     [sl.egg, sl.chick, sl.hen].forEach((c) => c && s.discard.push(c));
     p.slots[slotIdx] = emptySlot();
-    s.actionUsed = true; log(s, `${who(pi)} cuit une Poule : +${gain} nuggets`);
+    s.actionUsed = true; log(s, stolen > 0 ? `${who(pi)} cuit une Poule pirate : vole ${gain} nuggets à ${who(1 - pi)}` : `${who(pi)} cuit une Poule : +${gain} nuggets`);
     afterAction(s, pi);
     return { ok: true };
   }
@@ -215,6 +239,6 @@
     };
   }
 
-  const api = { setRules, restore, publicView, createGame, canPlay, play, collect, canCollect, collectValue, discardDraw, end, targets, ackReveal, isHenGold, isChainGold, slotMult, slotSeries, isObject, def, makeCard, CONFIG, DEFS };
+  const api = { setRules, restore, publicView, createGame, canPlay, play, collect, canCollect, collectValue, discardDraw, end, targets, ackReveal, isHenGold, isChainGold, slotMult, slotSeries, isObject, collectLabel, def, makeCard, CONFIG, DEFS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PPGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);

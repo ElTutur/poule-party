@@ -1,0 +1,12 @@
+{
+  "name": "poule-party",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Poule Party : jeu de cartes (PWA, Supabase)",
+  "scripts": {
+    "sync": "node tools/sync-engine.js",
+    "test": "node test/game.test.js && node test/decks.test.js && node test/time.test.js && node test/audio.test.js && node test/server.sim.js && node test/ui.smoke.js",
+    "test:ui": "node test/ui.smoke.js"
+  },
+  "devDependencies": { "jsdom": "^26.0.0", "esbuild": "^0.25.0" }
+}

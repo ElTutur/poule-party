@@ -38,7 +38,7 @@
       const stack = layers.map((c, k) => `<div class="layer${k === layers.length - 1 ? fresh : ''}" data-id="${c.id}" style="left:calc(var(--cw)*${(k * 0.17).toFixed(2)});top:calc(var(--cw)*${(k * 0.14).toFixed(2)});z-index:${k}"><img src="${imgOf(c.id)}" alt="" draggable="false"></div>`).join('');
       const canCol = mine && canAct(v) && G.canCollect(v, pi, i);
       return `<div class="slotbox"><div class="slot ${isTarget ? 'target' : ''} ${gold ? 'gold' : ''}" data-slot="${i}" data-owner="${pi}">${stack}
-        ${canCol ? `<button class="collect" data-collect="${i}">Cuire +${G.collectValue(v, pi, i)}</button>` : ''}</div>
+        ${canCol ? `<button class="collect" data-collect="${i}">Cuire ${G.collectLabel(v, pi, i)}</button>` : ''}</div>
         <div class="chain">${esc(layers.map((c) => nameOf(c.id)).join(' › ')) || '&nbsp;'}</div></div>`;
     }
     function factoryHtml(v, pi, mine, targets) {
