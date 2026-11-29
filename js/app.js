@@ -59,7 +59,7 @@
       const b = e.target.closest('button'); if (!b) return; const accept = b.dataset.inv === 'yes'; el.remove();
       const r = await S.callMatch({ op: 'invite_respond', invite_id: inv.id, accept });
       state.inbox.invites = state.inbox.invites.filter((i) => i.id !== inv.id);
-      if (accept && r.ok) return online(r.match_id, r.view);
+      if (accept && r.ok) return r.view ? online(r.match_id, r.view) : lobby({ match_id: r.match_id, code: r.code });   // partie à plusieurs : on attend les autres
       if (accept) { home(r.error || 'Invitation impossible.'); return; }
       renderBanner();
     };
@@ -126,15 +126,15 @@
     } });
   }
   function lobby(waiting) {
-    mountScreen(window.PPOnline.mountLobby, { user: state.profile, waiting, onBack: () => home(), onStart: (matchId, view) => online(matchId, view) });
+    mountScreen(window.PPOnline.mountLobby, { user: state.profile, waiting, onBack: () => home(), onStart: (matchId, view) => online(matchId, view), onInvite: () => friends() });
   }
   async function online(matchId, view) {
     leave(); state.inGame = true; renderBanner(); aud('game');
     const session = window.PPOnline.OnlineSession(matchId, state.profile.id, view);
     const board = window.PPBoard.mount(root, session, { onBack: async () => {
       const v = session.view();
-      if (v && v.clock && v.winner === null) { // partie chronométrée : pas de reprise, quitter = abandonner
-        if (!(await window.PPUI.confirm('Quitter cette partie chronométrée = l\'abandonner (tu perds, sans nuggets). Continuer ?', { ok: 'Abandonner', cancel: 'Continuer la partie', danger: true }))) return;
+      if (v && v.clock && v.winner === null && !(v.players[v.me] && v.players[v.me].out)) { // partie chronométrée : pas de reprise, quitter = abandonner
+        if (!(await window.PPUI.confirm('Quitter cette partie chronométrée = l\'abandonner (sans nuggets ; à plusieurs, la partie continue pour les autres). Continuer ?', { ok: 'Abandonner', cancel: 'Continuer la partie', danger: true }))) return;
         await session.resign();
       }
       session.stop(); state.inGame = false; lobby();

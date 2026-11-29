@@ -124,16 +124,8 @@ export async function handleSocial(op: string, x: any): Promise<Response | null>
   if (op === 'delete_account') {
     if (x.me.role === 'owner') return fail("Le propriétaire ne peut pas supprimer son compte : transfère d'abord ce rôle.");
     if (String(body.confirm == null ? '' : body.confirm).trim().toLowerCase() !== String(x.me.username).toLowerCase()) return fail('Écris ton pseudo exact pour confirmer.');
-    // parties en cours : terminées, l'adversaire est déclaré vainqueur
-    const [a, b] = await Promise.all([db.from('matches').select('id, p0, p1, status').eq('p0', uid).in('status', ['waiting', 'playing']), db.from('matches').select('id, p0, p1, status').eq('p1', uid).in('status', ['waiting', 'playing'])]);
-    for (const m of [...(a.data || []), ...(b.data || [])]) {
-      const mine = m.p0 === uid ? 0 : 1; const other = mine === 0 ? m.p1 : m.p0;
-      await db.from('matches').update({ status: 'finished', winner: m.status === 'playing' ? 1 - mine : null, rewarded: true, updated_at: new Date().toISOString() }).eq('id', m.id);
-      if (m.status === 'playing' && other) {
-        const { data: v } = await db.from('match_views').select('view').eq('match_id', m.id).eq('user_id', other).maybeSingle();
-        if (v && v.view) await db.from('match_views').update({ view: { ...v.view, winner: 1 - mine, clock: undefined }, updated_at: new Date().toISOString() }).eq('match_id', m.id).eq('user_id', other);
-      }
-    }
+    // parties : il les quitte ; elles continuent pour les autres (ou se terminent s'il ne reste qu'un joueur)
+    await H.leaveAll(uid);
     const r = await db.auth.admin.deleteUser(uid);
     if (r && r.error) return fail('Suppression impossible : ' + r.error.message);
     return json({ ok: true });
@@ -198,13 +190,14 @@ export async function handleSocial(op: string, x: any): Promise<Response | null>
     const { data: sent } = await db.from('invites').select('*').eq('from_user', uid).eq('status', 'pending');
     const since = Date.now() - INVITE_MINUTES * 60000;
     const recent = (sent || []).filter((i: any) => new Date(i.created_at).getTime() >= since);
-    if (recent.filter((i: any) => i.to_user !== target.id).length >= 5) return fail("Trop d'invitations en attente.");
+    if (recent.filter((i: any) => i.to_user !== target.id).length >= 7) return fail("Trop d'invitations en attente.");
     let m: any = null;
     const chrono = !!body.chrono;
-    const { data: waiting } = await db.from('matches').select('id, code, mode, clock').eq('p0', uid).eq('status', 'waiting').order('created_at', { ascending: false });
-    const same = (waiting || []).find((w: any) => w.mode !== 'random' && !!w.clock === chrono);
+    const { data: waiting } = await db.from('matches').select('id, code, mode, clock, players, max_players').eq('p0', uid).eq('status', 'waiting').order('created_at', { ascending: false });
+    // on invite dans son salon entre amis s'il reste de la place (plusieurs amis pour une partie à plusieurs), sinon on en crée un
+    const same = (waiting || []).find((w: any) => w.mode !== 'random' && !!w.clock === chrono && (w.players || []).length < (w.max_players || 2));
     if (same) m = { match_id: same.id, code: same.code };
-    else { const r = await H.createMatch(uid, { mode: 'friend', clockMs: chrono ? await H.clockMs() : null }); if (!r.ok) return fail(r.error); m = r; }
+    else { const sz = Number(body.size); const r = await H.createMatch(uid, { mode: 'friend', clockMs: chrono ? await H.clockMs() : null, size: sz >= 2 && sz <= 8 ? sz : 2 }); if (!r.ok) return fail(r.error); m = r; }
     await db.from('invites').update({ status: 'declined' }).eq('from_user', uid).eq('to_user', target.id).eq('status', 'pending');
     const { error } = await db.from('invites').insert({ from_user: uid, to_user: target.id, match_id: m.match_id, code: m.code });
     if (error) return fail('Invitation impossible.');
@@ -219,8 +212,10 @@ export async function handleSocial(op: string, x: any): Promise<Response | null>
     const names = await namesFor(list.map((i: any) => i.from_user));
     const rows = await myRows(); const requests = rows.filter((r) => r.status === 'pending' && r.requested_by !== uid && !bl.byMe.has(otherOf(r)) && !bl.byThem.has(otherOf(r))).length;
     const { data: pr } = await db.from('player_prefs').select('*').eq('user_id', uid).maybeSingle();
-    const [l0, l1] = await Promise.all([db.from('matches').select('id, clock').eq('p0', uid).eq('status', 'playing'), db.from('matches').select('id, clock').eq('p1', uid).eq('status', 'playing')]);
-    const live = [...(l0.data || []), ...(l1.data || [])].find((r: any) => r.clock && r.clock.left);
+    const { data: lv } = await db.from('matches').select('id, clock, state, players').contains('players', [uid]).eq('status', 'playing');
+    // partie chronométrée en cours où l'on joue encore (pas celles qu'on a quittées)
+    const seatGone = (r: any) => { const st = r.state && r.state.players && r.state.players[(r.players || []).indexOf(uid)]; return !!(st && st.out); };
+    const live = (lv || []).find((r: any) => r.clock && r.clock.left && !seatGone(r));
     const { data: bo } = await db.from('player_boosters').select('qty').eq('user_id', uid);
     const boosters = (bo || []).reduce((s: number, r: any) => s + (r.qty | 0), 0);
     return json({ ok: true, requests, boosters, live: live ? live.id : null, prefs: { tutorial_done: !!(pr && pr.tutorial_done), show_in_ranking: pr ? pr.show_in_ranking !== false : true },

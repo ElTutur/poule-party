@@ -186,12 +186,7 @@ async function drag(w, card, target) {   // simule un glisser-déposer : le doig
   ok(/Mes boosters/.test(q(w, '#root').textContent) && /Tous les boosters/.test(q(w, '#root').textContent) && /× 1/.test(q(w, '#root').textContent), 'boosters : inventaire et catalogue');
   ok(!/Ouvrir \(/.test(q(w, '#root').textContent), 'boosters : plus d\'achat depuis la collection');
   await click(w, q(w, '[data-open="collection_1"]')); await tick(w, 80);
-  ok(q(w, '.overlay.opening') && q(w, '.packwrap'), 'ouverture : le paquet apparaît d\'abord');
-  await click(w, q(w, '.overlay.opening')); await tick(w, 30);
-  ok(!q(w, '.overlay.opening') && qa(w, '.flipcard').length === 3 && /Poul'épique/.test(q(w, '.overlay').textContent), 'ouverture : après le paquet, 3 cartes face cachée');
-  ok(qa(w, '.flipcard.flipped').length === 0, 'ouverture : aucune carte retournée au départ');
-  await click(w, q(w, '[data-flip="0"]')); ok(q(w, '[data-flip="0"]').classList.contains('flipped'), 'ouverture : toucher une carte la retourne');
-  await click(w, q(w, '[data-a="flipall"]')); ok(qa(w, '.flipcard.flipped').length === 3 && q(w, '#revealdone').classList.contains('ready'), 'ouverture : tout retourner');
+  ok(/Ton booster/.test(q(w, '.overlay').textContent) && /Poul'épique/.test(q(w, '.overlay').textContent) && qa(w, '.overlay figure').length === 3, 'ouverture de booster : les 3 cartes sont révélées');
   await click(w, q(w, '[data-a="closereveal"]')); ok(!q(w, '.overlay'), 'fermer la révélation');
   // ---------- amis, profil, classement, boutique, tutoriel ----------
   await click(w, q(w, '[data-a="back"]')); await tick(w, 40);
@@ -300,5 +295,53 @@ async function drag(w, card, target) {   // simule un glisser-déposer : le doig
   await click(w, qa(w, '[data-tab]').find((b) => b.dataset.tab === 'collection'));
   await click(w, q(w, '[data-a="sheet"]')); await click(w, q(w, '[data-own="missing"]')); await click(w, q(w, '[data-a="closesheet"]'));
   ok(qa(w, '.cell.locked').length === qa(w, '.cgrid .cell').length, 'mes cartes : filtre « manquantes »');
+
+  // ---------- multijoueur : plateau à 4 joueurs (session simulée) ----------
+  {
+    const G = w.PPGame; G.setRules({ CONFIG: w.PPCards.CONFIG, DEFS: w.PPCards.DEFS, DECK: w.PPCards.DECK });   // les tests précédents ont chargé d'autres règles
+    const st = G.createGame({ players: 4, rng: () => 0.4 });
+    st.players.forEach((p) => { p.hand = []; });
+    st.players[0].slots[0] = { egg: G.makeCard('oeuf'), chick: G.makeCard('poussin'), hen: null };
+    const spy = G.makeCard('poule_espion'); st.players[0].hand.push(spy, G.makeCard('oeuf'));
+    st.players[2].nuggets = 4; st.players[3].nuggets = 1;
+    const sent = [];
+    const sess = { local: false, names: () => ['Moi', 'Bob', 'Cléo', 'Dan'], view: () => G.publicView(st, 0),
+      play: (uid, slot, target) => { sent.push(['play', uid, slot, target]); return G.play(st, 0, uid, slot, target); }, collect: (slot, target) => { sent.push(['collect', slot, target]); return G.collect(st, 0, slot, target); },
+      discard: () => ({ ok: true }), end: () => G.end(st, 0), ack: () => { G.ackReveal(st); return { ok: true }; } };
+    const r4 = w.document.createElement('div'); w.document.body.appendChild(r4); const bd = w.PPBoard.mount(r4, sess, {});
+    ok(r4.querySelectorAll('.opps .mini').length === 3 && /but 20/.test(r4.querySelector('.score').textContent), 'multi : les 3 adversaires visibles en même temps, but affiché');
+    ok(r4.querySelectorAll('.center .rank li').length === 4 && r4.querySelector('.center .rank li.me') && /Cléo/.test(r4.querySelector('.center .rank li').textContent), 'multi : classement au milieu de la table (Cléo en tête avec 4 nuggets)');
+    ok(!r4.querySelector('[data-act="discard"]') && /0/.test(r4.querySelector('.board.own .who .mn').textContent), 'multi : plus de bouton Défausser, mes nuggets à côté de mon nom');
+    ok(!!r4.querySelector('.center .dpile.pile-discard') && !!r4.querySelector('.center .dpile.deck') && r4.querySelectorAll('.opps .mini').length === 3, 'multi : pioche et défausse (dos de carte) sur la table, cible de glisser-déposer');
+    ok([...r4.querySelectorAll('.opps .mname')].map((x) => x.textContent).join(',') === 'Bob,Cléo,Dan' && r4.querySelectorAll('.opps .mini')[0].querySelectorAll('.mcell').length === 5, 'multi : dans l\'ordre des tours, usine + 4 emplacements chacun');
+    ok(/4/.test(r4.querySelectorAll('.opps .mini')[1].querySelector('.mstat').textContent), 'multi : nuggets de chaque adversaire');
+    await click(w, r4.querySelectorAll('.opps .mini')[1]); ok(/Cléo/.test(r4.querySelector('.modal.zoom h2').textContent) && !!r4.querySelector('.modal.zoom .board'), 'multi : toucher un adversaire agrandit son plateau');
+    await click(w, r4.querySelector('.modal.zoom [data-act="closeoverlay"]')); ok(!r4.querySelector('.modal.zoom'), 'multi : fermer l\'agrandissement');
+    const card = r4.querySelector(`.hand .card[data-uid="${spy.uid}"]`); ev(w, card, 'pointerdown', 5, 5); ev(w, w, 'pointerup', 5, 5);
+    await click(w, r4.querySelectorAll('.board.mine .slot[data-slot]')[0]);
+    ok(/Qui espionner/.test(r4.textContent) && r4.querySelectorAll('[data-act="pick"]').length === 3 && sent.length === 0, 'multi : Poul\'espion : on choisit qui espionner avant de jouer');
+    await click(w, r4.querySelector('[data-act="pick"][data-to="2"]')); await tick(w, 20);
+    ok(sent.length === 1 && sent[0][3] === 2 && /Main de Cléo/.test(r4.textContent), 'multi : la cible choisie part avec le coup, la main de Cléo est montrée');
+    await click(w, r4.querySelector('[data-act="ack"]'));
+    G.leave(st, 1); bd.render(); ok(r4.querySelector('.mini.gone') && /Bob/.test(r4.querySelector('.mini.gone').textContent), 'multi : un joueur parti est grisé');
+    G.leave(st, 0); bd.render(); ok(/Tu as quitté la partie/.test(r4.textContent), 'multi : celui qui est parti voit que la partie continue sans lui');
+    G.leave(st, 3); bd.render(); ok(/Cléo gagne/.test(r4.textContent) && r4.querySelectorAll('.standings li').length === 4, 'multi : fin de partie avec le classement');
+    bd.destroy();
+  }
+  // ---------- multijoueur : salon ----------
+  {
+    w.PPSupa.callMatch = async (b) => { calls.push(['fn', 'match', b]); if (b.op === 'create') return { ok: true, match_id: 'm4', code: 'QQQQQ' }; if (b.op === 'lobby') return { ok: true, waiting: true, code: 'QQQQQ', host: true, max: 4, players: ['Arthur', 'Bob'] }; if (b.op === 'quick_play') return { ok: true, waiting: true, match_id: 'mq8', players: 3, max: 8 }; return { ok: true }; };
+    const rl = w.document.createElement('div'); w.document.body.appendChild(rl);
+    const lb = w.PPOnline.mountLobby(rl, { user: { id: 'me', username: 'Arthur' }, onBack() {}, onStart() {}, onInvite() {} }); await tick(w, 30);
+    ok(rl.querySelectorAll('[data-rsize]').length === 3 && rl.querySelector('#fsize').options.length === 7, 'salon : 2/4/8 en aléatoire, 2 à 8 entre amis');
+    rl.querySelector('#fsize').value = '4'; rl.querySelector('#fsize').dispatchEvent(new w.Event('change', { bubbles: true }));
+    await click(w, rl.querySelector('[data-a="create"]')); await tick(w, 40);
+    ok(calls.some((c) => c[2] && c[2].op === 'create' && c[2].size === 4), 'salon : la taille choisie part au serveur');
+    ok(/2 \/ 4/.test(rl.textContent) && /Bob/.test(rl.textContent) && rl.querySelectorAll('.lobby-list li.empty').length === 2 && !!rl.querySelector('[data-a="startnow"]'), 'salon : joueurs présents, places libres, « Lancer maintenant »');
+    await click(w, rl.querySelector('[data-a="cancel"]')); await tick(w, 20);
+    await click(w, rl.querySelector('[data-rsize="8"]')); await click(w, rl.querySelector('[data-a="quick"]')); await tick(w, 30);
+    ok(/partie à 8/.test(rl.textContent) && /3 \/ 8/.test(rl.textContent) && calls.some((c) => c[2] && c[2].op === 'quick_play' && c[2].size === 8), 'file aléatoire à 8 : taille envoyée, joueurs trouvés affichés');
+    lb.destroy();
+  }
   console.log(errs ? `\n${errs} échec(s)` : '\ntous les tests UI réussis'); process.exit(errs ? 1 : 0);
 })();

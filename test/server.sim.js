@@ -21,7 +21,7 @@ let nid = 0;
 function builder(table) {
   const q = { op: 'select', filters: [], payload: null, single: false, returning: false, order: null };
   const run = () => {
-    const rows = DB[table]; const match = (r) => q.filters.every((f) => (f.k === 'eq' ? r[f.c] === f.v : f.k === 'in' ? f.v.includes(r[f.c]) : f.k === 'gte' ? String(r[f.c]) >= f.v : f.k === 'ilike' ? (() => { let v = String(f.v).replace(/\\(.)/g, '$1').toLowerCase(); const s = String(r[f.c] || '').toLowerCase(); const a = v.startsWith('%'), b = v.endsWith('%'); v = v.replace(/^%|%$/g, ''); return a && b ? s.includes(v) : a ? s.endsWith(v) : b ? s.startsWith(v) : s === v; })() : true));
+    const rows = DB[table]; const match = (r) => q.filters.every((f) => (f.k === 'eq' ? r[f.c] === f.v : f.k === 'in' ? f.v.includes(r[f.c]) : f.k === 'gte' ? String(r[f.c]) >= f.v : f.k === 'contains' ? Array.isArray(r[f.c]) && f.v.every((x) => r[f.c].includes(x)) : f.k === 'ilike' ? (() => { let v = String(f.v).replace(/\\(.)/g, '$1').toLowerCase(); const s = String(r[f.c] || '').toLowerCase(); const a = v.startsWith('%'), b = v.endsWith('%'); v = v.replace(/^%|%$/g, ''); return a && b ? s.includes(v) : a ? s.endsWith(v) : b ? s.startsWith(v) : s === v; })() : true));
     if (q.op === 'select') { let out = rows.filter(match).map((r) => ({ ...r })); if (q.order) out.sort((a, b) => (q.asc ? (a[q.order] > b[q.order] ? 1 : -1) : (b[q.order] > a[q.order] ? 1 : -1))); if (q.lim) out = out.slice(0, q.lim); return { data: q.single ? out[0] || null : out, error: null }; }
     if (q.op === 'insert') { const dflt = table === 'matches' ? { id: 'id' + (++nid), status: 'waiting', state: null, p1: null, rewarded: false, rev: 0, created_at: new Date(Date.now() + nid).toISOString(), updated_at: new Date(Date.now() + nid).toISOString() } : table === 'invites' ? { id: ++nid, status: 'pending', created_at: new Date().toISOString() } : table === 'reports' ? { id: ++nid, status: 'open', created_at: new Date().toISOString() } : table === 'shop_offers' ? { id: ++nid, active: true, starts_at: new Date(Date.now() - 1000).toISOString(), created_at: new Date().toISOString() } : {}; if ((table === 'friendships' || table === 'player_stats') && rows.some((x) => (table === 'friendships' ? x.a === q.payload.a && x.b === q.payload.b : x.user_id === q.payload.user_id))) return { data: null, error: { message: 'dup' } }; const r = { ...dflt, ...q.payload }; if (table === 'matches' && rows.some((x) => x.code === r.code)) return { data: null, error: { message: 'dup' } }; rows.push(r); return { data: q.single ? { ...r } : [r], error: null }; }
     if (q.op === 'delete') { const hit = rows.filter(match); hit.forEach((r) => rows.splice(rows.indexOf(r), 1)); return { data: null, error: null }; }
@@ -29,7 +29,7 @@ function builder(table) {
     if (q.op === 'upsert') { (Array.isArray(q.payload) ? q.payload : [q.payload]).forEach((p) => { const keys = PK[table]; const i = rows.findIndex((r) => keys.every((k) => r[k] === p[k])); if (i >= 0) Object.assign(rows[i], p); else rows.push({ ...p }); }); return { data: null, error: null }; }
   };
   const b = { select() { q.returning = q.op !== 'select'; return b; }, insert(p) { q.op = 'insert'; q.payload = p; return b; }, update(p) { q.op = 'update'; q.payload = p; return b; }, upsert(p) { q.op = 'upsert'; q.payload = p; return b; }, delete() { q.op = 'delete'; return b; }, ilike(c, v) { q.filters.push({ k: 'ilike', c, v }); return b; }, limit(n) { q.lim = n; return b; },
-    eq(c, v) { q.filters.push({ k: 'eq', c, v }); return b; }, in(c, v) { q.filters.push({ k: 'in', c, v }); return b; }, gte(c, v) { q.filters.push({ k: 'gte', c, v }); return b; }, or() { return b; }, order(c, o) { q.order = c; q.asc = !!(o && o.ascending); return b; },
+    eq(c, v) { q.filters.push({ k: 'eq', c, v }); return b; }, in(c, v) { q.filters.push({ k: 'in', c, v }); return b; }, gte(c, v) { q.filters.push({ k: 'gte', c, v }); return b; }, contains(c, v) { q.filters.push({ k: 'contains', c, v }); return b; }, or() { return b; }, order(c, o) { q.order = c; q.asc = !!(o && o.ascending); return b; },
     maybeSingle() { q.single = true; return Promise.resolve(run()); }, single() { q.single = true; return Promise.resolve(run()); }, then(res, rej) { return Promise.resolve(run()).then(res, rej); } };
   return b;
 }
@@ -334,6 +334,102 @@ async function playOut(matchId, a, b) {
     assert.ok(!(await call('A', { op: 'claim_timeout', match_id: c2.match_id })).ok); // sans chrono : rien à constater
     DB.matches.filter((x) => x.status !== 'finished').forEach((x) => { x.status = 'finished'; });
   });
+  // ---------- multijoueur : 3 à 8 joueurs ----------
+  const seatsRow = (id) => { const m = DB.matches.find((x) => x.id === id); return m.players; };
+  async function playOutN(matchId) {
+    for (let i = 0; i < 6000; i++) {
+      const row = DB.matches.find((x) => x.id === matchId); if (row.status === 'finished') return row;
+      const turn = row.state.turn; const u = row.players[turn]; const v = DB.match_views.find((x) => x.match_id === matchId && x.user_id === u).view; G.setRules(v.rules);
+      const cards = v.players[turn].hand; let done = false;
+      for (const c of cards) { const tg = G.targets(v, turn, c.uid); const slots = tg.direct ? [0] : tg.slots; const pt = G.playTargets(v, turn, c.uid);
+        if (slots.length) { const r = await call(u, { op: 'move', match_id: matchId, action: { type: 'play', uid: c.uid, slot: slots[0], target: pt.length > 1 ? pt[pt.length - 1] : undefined } }); if (r.ok) { done = true; break; } } }
+      if (!done) { const col = v.players[turn].slots.findIndex((_, k) => G.canCollect(v, turn, k)); if (col >= 0) { const ch = G.collectTargets(v, turn, col); done = (await call(u, { op: 'move', match_id: matchId, action: { type: 'collect', slot: col, target: ch.length > 1 ? ch[0] : undefined } })).ok; } }
+      if (!done && cards.length) done = (await call(u, { op: 'move', match_id: matchId, action: { type: 'discard', uid: cards[0].uid } })).ok;
+      const r2 = DB.matches.find((x) => x.id === matchId); if (r2.state.turn === turn && r2.status === 'playing') await call(u, { op: 'move', match_id: matchId, action: { type: 'end' } });
+    }
+    throw new Error('partie trop longue');
+  }
+  await t('multi : salon entre amis à 4 places, le créateur lance à 3 ; pioche de 3 decks', async () => {
+    ['A', 'B', 'D', 'ADM'].forEach((u) => { prof(u).earned_today = 0; });
+    const c = await call('A', { op: 'create', size: 4 }); assert.ok(c.ok); assert.strictEqual(DB.matches.find((x) => x.id === c.match_id).max_players, 4);
+    const jb2 = await call('B', { op: 'join', code: c.code }); assert.ok(jb2.ok && jb2.waiting && jb2.players === 2 && jb2.max === 4 && !jb2.view);
+    assert.ok((await call('B', { op: 'join', code: c.code })).waiting, 'rejoindre deux fois : déjà dedans');
+    assert.ok(!(await call('B', { op: 'start_match', match_id: c.match_id })).ok, 'seul le créateur lance');
+    const jd = await call('D', { op: 'join', code: c.code }); assert.ok(jd.waiting && jd.players === 3);
+    const lob = await call('D', { op: 'lobby', match_id: c.match_id }); assert.ok(lob.ok && lob.waiting && lob.max === 4 && !lob.host); assert.deepStrictEqual(lob.players, ['userA', 'userB', 'userD']);
+    assert.ok(!(await call('C', { op: 'lobby', match_id: c.match_id })).ok, 'pas pour les autres');
+    const st = await call('A', { op: 'start_match', match_id: c.match_id }); assert.ok(st.ok && st.started && st.view.playerCount === 3);
+    const m = DB.matches.find((x) => x.id === c.match_id); assert.strictEqual(m.status, 'playing'); assert.deepStrictEqual(m.players, ['A', 'B', 'D']);
+    assert.strictEqual(m.state.deck.length + m.state.players.reduce((a, p) => a + p.hand.length, 0), 135);
+    assert.strictEqual(DB.match_views.filter((x) => x.match_id === c.match_id).length, 3);
+    const vd = DB.match_views.find((x) => x.match_id === c.match_id && x.user_id === 'D').view; assert.strictEqual(vd.me, 2); assert.strictEqual(vd.players[0].hand.length, 0); assert.strictEqual(vd.players[2].hand.length, 5);
+    assert.ok((await call('D', { op: 'lobby', match_id: c.match_id })).started, 'le salon renvoie la partie commencée');
+    assert.ok(!(await call('ADM', { op: 'join', code: c.code })).ok, 'trop tard pour entrer');
+    jb.multi = c.match_id;
+  });
+  await t('multi : un joueur abandonne, la partie continue ; fin de partie : gains pour chacun, 0 pour celui parti', async () => {
+    const id = jb.multi; const n0 = { A: prof('A').nuggets, B: prof('B').nuggets, D: prof('D').nuggets };
+    const r = await call('B', { op: 'resign', match_id: id }); assert.ok(r.ok && r.view.players[1].out && r.view.winner === null);
+    const m = DB.matches.find((x) => x.id === id); assert.strictEqual(m.status, 'playing'); assert.ok(!(await call('B', { op: 'resign', match_id: id })).ok);
+    assert.ok(!(await call('B', { op: 'move', match_id: id, action: { type: 'end' } })).ok, 'un joueur parti ne joue plus');
+    const row = await playOutN(id); assert.ok(row.winner === 0 || row.winner === 2);
+    assert.strictEqual(prof('B').nuggets, n0.B, 'parti : rien'); 
+    const sc = row.state.players.map((p) => p.nuggets);
+    assert.strictEqual(prof('A').nuggets, n0.A + Math.min(sc[0], 50)); assert.strictEqual(prof('D').nuggets, n0.D + Math.min(sc[2], 50));
+    const vb = DB.match_views.find((x) => x.match_id === id && x.user_id === 'B').view; assert.ok(vb.reward.resigned && vb.reward.gain === 0 && vb.reward.rank === 3);
+    const vw = DB.match_views.find((x) => x.match_id === id && x.user_id === seatsRow(id)[row.winner]).view; assert.strictEqual(vw.reward.rank, 1); assert.deepStrictEqual(vw.standings.length, 3);
+  });
+  await t('multi : la dernière place prise lance la partie ; le Poul\'espion vise le joueur choisi', async () => {
+    const c = await call('A', { op: 'create', size: 3 }); await call('B', { op: 'join', code: c.code }); const j = await call('D', { op: 'join', code: c.code });
+    assert.ok(j.ok && j.started && j.view.playerCount === 3);
+    const m = DB.matches.find((x) => x.id === c.match_id); const s = m.state;
+    s.players[0].hand[0] = { uid: 9001, id: 'poule_espion' }; s.players[0].slots[0] = { egg: { uid: 9002, id: 'oeuf' }, chick: { uid: 9003, id: 'poussin' }, hen: null };
+    const no = await call('A', { op: 'move', match_id: c.match_id, action: { type: 'play', uid: 9001, slot: 0 } }); assert.ok(!no.ok && /espionner/.test(no.error));
+    const yes = await call('A', { op: 'move', match_id: c.match_id, action: { type: 'play', uid: 9001, slot: 0, target: 2 } }); assert.ok(yes.ok, yes.error);
+    assert.strictEqual(yes.view.reveal.of, 2); assert.deepStrictEqual(yes.view.reveal.cards, m.state.players[2].hand.map((x) => x.id));
+    m.status = 'finished';
+  });
+  await t('multi : chrono à 3 : temps écoulé = le joueur sort, la partie continue avec le chrono du suivant', async () => {
+    const c = await call('A', { op: 'create', size: 3, chrono: true }); await call('B', { op: 'join', code: c.code }); const j = await call('D', { op: 'join', code: c.code });
+    assert.deepStrictEqual(j.view.clock.left, [300000, 300000, 300000]);
+    const m = DB.matches.find((x) => x.id === c.match_id); m.clock.since = new Date(Date.now() - 400000).toISOString();
+    const r = await call('D', { op: 'claim_timeout', match_id: c.match_id }); assert.ok(r.ok && r.view.players[0].out && r.view.winner === null);
+    const m2 = DB.matches.find((x) => x.id === c.match_id); assert.strictEqual(m2.status, 'playing'); assert.strictEqual(m2.clock.turn, 1); assert.strictEqual(m2.clock.left[0], 0);
+    assert.strictEqual((await call('A', { op: 'inbox' })).live, null, 'plus de retour automatique pour celui qui est sorti');
+    assert.strictEqual((await call('B', { op: 'inbox' })).live, c.match_id);
+    await call('B', { op: 'resign', match_id: c.match_id }); const fin = DB.matches.find((x) => x.id === c.match_id);
+    assert.strictEqual(fin.status, 'finished'); assert.strictEqual(fin.winner, 2);
+    const va = DB.match_views.find((x) => x.match_id === c.match_id && x.user_id === 'A').view; assert.ok(va.reward.timeout);
+  });
+  await t('multi : file aléatoire à 4 : regroupement par taille, départ quand c\'est plein', async () => {
+    const a = await call('A', { op: 'quick_play', size: 4 }); assert.ok(a.waiting && a.max === 4);
+    const b2 = await call('B', { op: 'quick_play', size: 2 }); assert.ok(b2.waiting && b2.match_id !== a.match_id, 'pas la même taille');
+    const b = await call('B', { op: 'quick_play', size: 4 }); assert.ok(b.waiting && b.match_id === a.match_id && b.players === 2);
+    assert.strictEqual(DB.matches.find((x) => x.id === b2.match_id).status, 'finished', 'la file à 2 de B est quittée');
+    const d = await call('D', { op: 'quick_play', size: 4 }); assert.strictEqual(d.match_id, a.match_id);
+    const z = await call('ADM', { op: 'quick_play', size: 4 }); assert.ok(z.started && z.view.playerCount === 4 && z.view.clock.left.length === 4);
+    DB.matches.find((x) => x.id === a.match_id).status = 'finished';
+  });
+  await t('multi : file à 8 pas remplie : départ après le délai avec les joueurs présents ; les absents sont retirés', async () => {
+    const a = await call('A', { op: 'quick_play', size: 8 }); await call('B', { op: 'quick_play', size: 8 }); await call('D', { op: 'quick_play', size: 8 });
+    const m = DB.matches.find((x) => x.id === a.match_id); assert.strictEqual(m.players.length, 3);
+    m.seen.D = new Date(Date.now() - 60000).toISOString();   // D a fermé l'appli
+    const a2 = await call('A', { op: 'quick_play', size: 8 }); assert.ok(a2.waiting && a2.players === 2, 'D retiré de la file');
+    m.created_at = new Date(Date.now() - 120000).toISOString();
+    const a3 = await call('A', { op: 'quick_play', size: 8 }); assert.ok(a3.started && a3.view.playerCount === 2, 'lancée à 2 faute de monde');
+    DB.matches.find((x) => x.id === a.match_id).status = 'finished';
+  });
+  await t('multi : invitations : plusieurs amis dans le même salon ; quitter le salon libère la place', async () => {
+    DB.friendships.push({ a: 'A', b: 'ADM', status: 'accepted', requested_by: 'A' }, { a: 'ADM', b: 'A', status: 'accepted', requested_by: 'A' });
+    const i1 = await call('A', { op: 'invite_send', user_id: 'B', size: 3 }); assert.ok(i1.ok, i1.error);
+    assert.strictEqual(DB.matches.find((x) => x.id === i1.match_id).max_players, 3);
+    const i2 = await call('A', { op: 'invite_send', user_id: 'ADM' }); assert.ok(i2.ok, i2.error); assert.strictEqual(i2.match_id, i1.match_id, 'même salon');
+    const ib = await call('B', { op: 'inbox' }); const rb = await call('B', { op: 'invite_respond', invite_id: ib.invites[0].id, accept: true }); assert.ok(rb.ok && rb.waiting, 'en attente du 3e');
+    assert.ok((await call('B', { op: 'cancel_wait', match_id: i1.match_id })).ok); assert.deepStrictEqual(DB.matches.find((x) => x.id === i1.match_id).players, ['A']);
+    assert.strictEqual(DB.matches.find((x) => x.id === i1.match_id).status, 'waiting', 'le salon reste ouvert');
+    assert.ok((await call('A', { op: 'cancel_wait', match_id: i1.match_id })).ok); assert.strictEqual(DB.matches.find((x) => x.id === i1.match_id).status, 'finished', 'le créateur annule');
+  });
+
   await t('suspendre un compte : refusé aux joueurs, accepté pour un admin ; un compte suspendu ne peut plus rien faire', async () => {
     assert.ok(!(await call('A', { op: 'ban', user_id: 'B', banned: true })).ok);
     assert.ok((await call('ADM', { op: 'ban', user_id: 'B', banned: true })).ok); assert.deepStrictEqual(banned[0], ['B', '876000h']); assert.strictEqual(prof('B').suspended, true);

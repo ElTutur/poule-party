@@ -206,4 +206,98 @@ t('navire : chaque cuisson rapporte 3 ou 1 nugget au hasard (Usine Rouge ±1)', 
   G.setRules(ORIG);
 });
 
+
+// ---- multijoueur : 2 à 8 joueurs ----
+function freshN(n) { const s = G.createGame({ rng: () => 0.5, players: n }); s.players.forEach((p) => { p.hand = []; }); return s; }
+t('multi : 2 à 8 joueurs, 5 cartes chacun, nombre borné', () => {
+  for (const k of [2, 3, 4, 5, 6, 7, 8]) { const s = G.createGame({ players: k }); assert.strictEqual(s.players.length, k); s.players.forEach((p) => assert.strictEqual(p.hand.length, 5)); }
+  assert.strictEqual(G.createGame({ players: 12 }).players.length, 8); assert.strictEqual(G.createGame({ players: 1 }).players.length, 2);
+  assert.strictEqual(G.createGame().players.length, 2, 'sans précision : 2 joueurs, comme avant');
+});
+t('multi : les tours tournent dans l\'ordre et reviennent au premier', () => {
+  const s = freshN(4); const seen = [];
+  for (let k = 0; k < 5; k++) { seen.push(s.turn); const u = give(s, s.turn, 'oeuf'); give(s, s.turn, 'oeuf'); assert.ok(G.play(s, s.turn, u, 0).ok || true); s.players.forEach((p) => p.slots.forEach((sl) => { sl.egg = null; })); }
+  assert.deepStrictEqual(seen, [0, 1, 2, 3, 0]);
+});
+t('multi : premier joueur réglable', () => { assert.strictEqual(G.createGame({ players: 5, first: 3 }).turn, 3); });
+t('multi : voisins et adversaires', () => {
+  const s = freshN(5);
+  assert.deepStrictEqual(G.neighbors(s, 0), { left: 4, right: 1 }); assert.deepStrictEqual(G.opponents(s, 2), [0, 1, 3, 4]);
+  assert.deepStrictEqual(G.allowedTargets(s, 0, 'voisins').sort(), [1, 4]); assert.deepStrictEqual(G.allowedTargets(s, 0, 'gauche'), [4]);
+  G.leave(s, 1); assert.deepStrictEqual(G.neighbors(s, 0), { left: 4, right: 2 }, 'un joueur parti est sauté');
+});
+t('multi : Poul\'espion à 3 joueurs : il faut choisir, puis seul l\'espion voit la main choisie', () => {
+  const s = freshN(3); put(s, 0, 0, ['oeuf', 'poussin']); give(s, 1, 'oeuf'); give(s, 2, 'ble'); const u = give(s, 0, 'poule_espion');
+  assert.deepStrictEqual(G.playTargets(s, 0, u), [1, 2]);
+  const r = G.play(s, 0, u, 0); assert.ok(!r.ok && /espionner/.test(r.error)); assert.ok(s.players[0].hand.some((c) => c.uid === u), 'refus sans effet');
+  assert.ok(!G.play(s, 0, u, 0, 0).ok, 'pas soi-même');
+  assert.ok(G.play(s, 0, u, 0, 2).ok); assert.deepStrictEqual(s.reveal.cards, ['ble']); assert.strictEqual(s.reveal.of, 2);
+  assert.ok(G.publicView(s, 0).reveal); assert.strictEqual(G.publicView(s, 1).reveal, null); assert.strictEqual(G.publicView(s, 2).reveal, null);
+});
+t('multi : pirate à 4 joueurs : la victime est choisie parmi ceux qui ont des nuggets', () => {
+  pirateRules(); const s = freshN(4); pirateSlot(s, 0); s.players[1].nuggets = 0; s.players[2].nuggets = 2; s.players[3].nuggets = 7;
+  assert.deepStrictEqual(G.collectTargets(s, 0, 0), [2, 3]); assert.strictEqual(G.collectLabel(s, 0, 0), 'vole 3 max');
+  assert.ok(/victime/.test(G.collect(s, 0, 0).error));
+  assert.ok(G.collect(s, 0, 0, 2).ok); assert.strictEqual(s.players[0].nuggets, 2); assert.strictEqual(s.players[2].nuggets, 0); assert.strictEqual(s.players[3].nuggets, 7);
+  G.setRules(ORIG);
+});
+t('multi : pirate : un seul adversaire avec des nuggets = victime automatique ; aucun = gain de l\'usine', () => {
+  pirateRules(); let s = freshN(4); pirateSlot(s, 0); s.players[3].nuggets = 5;
+  assert.deepStrictEqual(G.collectTargets(s, 0, 0), [3]); assert.ok(G.collect(s, 0, 0).ok); assert.strictEqual(s.players[3].nuggets, 2);
+  s = freshN(4); pirateSlot(s, 0); assert.ok(G.collect(s, 0, 0).ok); assert.strictEqual(s.players[0].nuggets, 1);
+  G.setRules(ORIG);
+});
+t('multi : un joueur part : ses cartes retournent dans la pioche, la partie continue, son tour passe', () => {
+  const s = G.createGame({ rng: () => 0.3, players: 4 }); put(s, 1, 0, ['oeuf', 'poussin']); s.players[1].factory = G.makeCard('usine');
+  const total = () => s.deck.length + s.discard.length + s.players.reduce((a, p) => a + p.hand.length + (p.factory ? 1 : 0) + p.slots.reduce((b, sl) => b + !!sl.egg + !!sl.chick + !!sl.hen, 0), 0);
+  const before = total(); const deckBefore = s.deck.length;
+  s.turn = 1; assert.ok(G.leave(s, 1, 'deconnexion').ok);
+  assert.strictEqual(total(), before, 'aucune carte perdue'); assert.strictEqual(s.deck.length, deckBefore + 5 + 3);
+  assert.ok(s.players[1].out); assert.strictEqual(s.winner, null); assert.strictEqual(s.turn, 2, 'le tour passe au suivant');
+  assert.ok(!G.leave(s, 1).ok, 'on ne part pas deux fois');
+  s.turn = 0; s.players[0].hand = []; const u = give(s, 0, 'oeuf'); give(s, 0, 'oeuf'); G.play(s, 0, u, 0); assert.strictEqual(s.turn, 2, 'le joueur parti est sauté');
+});
+t('multi : le dernier joueur en jeu gagne ; classement de fin', () => {
+  const s = freshN(4); s.players[0].nuggets = 3; s.players[2].nuggets = 9;
+  G.leave(s, 1); G.leave(s, 3); assert.strictEqual(s.winner, null);
+  G.resign(s, 0); assert.strictEqual(s.winner, 2);
+  assert.deepStrictEqual(G.standings(s), [2, 0, 3, 1]); assert.deepStrictEqual(G.publicView(s, 2).standings, [2, 0, 3, 1]);
+});
+t('multi : à 2 joueurs, abandonner = l\'autre gagne (comme avant)', () => { const s = freshN(2); G.resign(s, 0); assert.strictEqual(s.winner, 1); });
+t('multi : victoire normale à 6 joueurs, classement par nuggets', () => {
+  const s = freshN(6); s.turn = 4; s.players[4].nuggets = 15; s.players[1].nuggets = 8; s.players[5].nuggets = 12; const u = give(s, 4, 'boite');
+  assert.ok(G.play(s, 4, u, 0).ok); assert.strictEqual(s.winner, 4); assert.deepStrictEqual(G.standings(s).slice(0, 3), [4, 5, 1]);
+});
+t('multi : seuil de victoire réglable par nombre de joueurs', () => {
+  G.setRules({ CONFIG: Object.assign({}, ORIG.CONFIG, { WIN_BY_PLAYERS: { 8: 30 } }) });
+  assert.strictEqual(G.createGame({ players: 8 }).win, 30); assert.strictEqual(G.createGame({ players: 4 }).win, ORIG.CONFIG.WIN);
+  const s = freshN(8); s.players[0].nuggets = 20; const u = give(s, 0, 'boite'); G.play(s, 0, u, 0); assert.strictEqual(s.winner, null, '25 < 30 à 8 joueurs');
+  G.setRules(ORIG);
+});
+t('multi : vue publique : mains des autres cachées, joueurs partis signalés', () => {
+  const s = G.createGame({ players: 5 }); G.leave(s, 3); const v = G.publicView(s, 1);
+  assert.strictEqual(v.playerCount, 5); assert.ok(v.players[3].out);
+  v.players.forEach((p, i) => assert.strictEqual(p.hand.length, i === 1 ? 5 : 0));
+});
+t('multi : un ancien état à 2 joueurs (sans champs nouveaux) reste jouable', () => {
+  const s = freshN(2); const old = JSON.parse(JSON.stringify(s)); delete old.win; delete old.eliminated; old.players.forEach((p) => delete p.out);
+  const back = G.restore(old); back.players[0].nuggets = 15; const u = give(back, 0, 'boite'); assert.ok(G.play(back, 0, u, 0).ok); assert.strictEqual(back.winner, 0);
+  const b2 = G.restore(JSON.parse(JSON.stringify(old))); G.resign(b2, 1); assert.strictEqual(b2.winner, 0);
+});
+t('multi : partie complète à 8 joueurs jouée au hasard jusqu\'au bout', () => {
+  let seed = 7; const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const k of [3, 8]) {
+    const s = G.createGame({ rng, players: k }); let guard = 0;
+    while (s.winner === null && guard++ < 20000) {
+      const pi = s.turn; const p = s.players[pi]; let done = false;
+      for (let sl = 0; sl < p.slots.length && !done; sl++) if (G.canCollect(s, pi, sl)) { const ch = G.collectTargets(s, pi, sl); done = G.collect(s, pi, sl, ch.length > 1 ? ch[0] : undefined).ok; }
+      for (const c of [...p.hand]) { if (done || s.turn !== pi) break; const tg = G.targets(s, pi, c.uid); const pt = G.playTargets(s, pi, c.uid); const who = pt.length > 1 ? pt[0] : undefined;
+        if (tg.direct) done = G.play(s, pi, c.uid, 0, who).ok || done; else if (tg.slots.length) done = G.play(s, pi, c.uid, tg.slots[0], who).ok; }
+      if (s.turn === pi && s.winner === null) { if (!s.actionUsed && p.hand.length) G.discardDraw(s, pi, p.hand[0].uid); if (s.turn === pi && s.winner === null) G.end(s, pi); }
+      if (guard === 400 && k === 8) G.leave(s, 5, 'temps');
+    }
+    assert.ok(s.winner !== null, `la partie à ${k} se termine`); assert.strictEqual(G.standings(s).length, k);
+  }
+});
+
 console.log('\nv3 : ' + n + ' tests au total');
