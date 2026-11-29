@@ -3,7 +3,7 @@
   const S = window.PPSupa;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const KINDS = { egg: 'Oeuf', chick: 'Poussin', hen: 'Poule', infiltre: "Pouss'infiltré (sur un Oeuf)", factory: 'Usine', instant: 'Objet : gagne des nuggets', ble: 'Objet : Blé (pose de Poule en plus)' };
-  const RARITY = { classique: 'Classique', rare: 'Rare', or: 'Or', speciale: 'Spéciale', nugget: 'Nuggets' };
+  const RARITY = { classique: 'Classique', rare: 'Rare', or: 'Série', speciale: 'Spéciale', nugget: 'Nuggets' };
   const D = window.PPDecks;
   const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   const imgOf = (c) => c.image || `assets/cards/${c.id}.png`;

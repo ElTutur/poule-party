@@ -10,7 +10,7 @@
     // Boutique : prix d'une carte à l'unité selon sa rareté (nuggets, et plumes en plus pour les plus rares) ; nombre de cartes du jour ; achats max par carte et par jour.
     SHOP: { classique: 20, rare: 60, or: 150, speciale: 200, nugget: 20, DAILY_CLASSIQUE: 2, DAILY_RARE: 2, DAILY_LIMIT: 3 },
     SHOP_PLUMES: { classique: 0, rare: 0, or: 0, speciale: 3, nugget: 0 } };
-  const RARITY_LABEL = { classique: 'Classique', rare: 'Rare', or: 'Or', speciale: 'Spéciale', nugget: 'Nuggets' };
+  const RARITY_LABEL = { classique: 'Classique', rare: 'Rare', or: 'Série', speciale: 'Spéciale', nugget: 'Nuggets' };
   const KIND_LABEL = { egg: 'oeufs', chick: 'poussins', hen: 'poules', factory: 'usines' };
   // Catégories de cartes : œufs, poussins, poules, infiltrés, usines, objets (Blé, Nugget…).
   const CATEGORY_LABEL = { egg: 'Oeufs', chick: 'Poussins', hen: 'Poules', infiltre: 'Infiltrés', factory: 'Usines', object: 'Objets' };
